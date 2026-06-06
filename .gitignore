@@ -1,0 +1,52 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*.egg
+dist/
+build/
+*.whl
+*.so
+
+# === Virtual Environment ===
+.venv/
+venv/
+ENV/
+env/
+
+# === PyInstaller ===
+*.spec
+*.manifest
+*.pyz
+
+# === IDE / Editor ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# === Project Specific ===
+
+# Temporary Chrome profile (runtime data)
+.tmp_chrome_profile/
+
+# Generated reports (contain scraped content)
+reports/
+
+# Config with credentials (cookies, API keys)
+config.yaml
+
+# Environment files
+.env
+.env.*
+
+# Logs
+*.log
+logs/
+
+# OS files
+desktop.ini

@@ -1,0 +1,47 @@
+<h1 data-eva3-scoped="" data-pm-slice="0 0 []"><span data-eva3-scoped="">刺刺周报—{{date_now}} 第*期</span></h1>
+
+<p data-eva3-scoped=""><span data-eva3-scoped="">刺刺们好，欢迎收看本期刺刺周报！</span></p>
+<p data-eva3-scoped=""><span data-eva3-scoped="">本期您将看到：</span></p>
+
+{% for h in highlights %}
+<p data-eva3-scoped="" style="text-align: center;"><span data-eva3-scoped="">{{ h }}</span></p>
+{% endfor %}
+
+<p data-eva3-scoped=""><span data-eva3-scoped="">话不多说，请看正文！</span></p>
+
+<hr data-eva3-scoped="">
+
+{% for cat in categories %}
+<h2 data-eva3-scoped="" style="text-align: center;"><strong data-eva3-scoped="">{{ cat.name }}</strong></h2>
+
+{% if cat.member_groups %}
+{# 成员动态：按成员分子组 #}
+{% for mg in cat.member_groups %}
+<h3 data-eva3-scoped="" style="text-align: center;"><span data-eva3-scoped="">{{ mg.member }}</span></h3>
+
+{% for item in mg.entries %}
+{{ item.card_html }}
+{% if item.origin_card_html %}
+<p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
+{{ item.origin_card_html }}
+{% endif %}
+{% endfor %}
+
+{% endfor %}
+{% else %}
+{# 普通分类：平铺展示 #}
+{% for item in cat.entries %}
+{{ item.card_html }}
+{% if item.origin_card_html %}
+<p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
+{{ item.origin_card_html }}
+{% endif %}
+{% endfor %}
+{% endif %}
+
+<hr data-eva3-scoped="">
+
+{% endfor %}
+
+<p data-eva3-scoped=""><span data-eva3-scoped="">技术支持：Cloudwish</span></p>
+<p data-eva3-scoped=""><span data-eva3-scoped="">审核：</span></p>

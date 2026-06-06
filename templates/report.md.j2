@@ -1,0 +1,43 @@
+# 刺刺周报—{{date_now}} 第*期
+
+刺刺们好，欢迎收看本期刺刺周报！
+
+本期您将看到：
+
+{% for h in highlights %}
+- {{ h }}
+{% endfor %}
+
+话不多说，请看正文！
+
+---
+
+{% for cat in categories %}
+# {{ cat.name }}
+
+{% if cat.member_groups %}
+{% for mg in cat.member_groups %}
+## {{ mg.member }}
+
+{% for item in mg.entries %}
+[{{ item.text }}]({{ item.url }})
+{% if item.origin_url %}
+  - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% else %}
+{% for item in cat.entries %}
+[{{ item.text }}]({{ item.url }})
+{% if item.origin_url %}
+  - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
+{% endif %}
+{% endfor %}
+{% endif %}
+
+---
+
+{% endfor %}
+
+技术支持：Cloudwish
+审核：
