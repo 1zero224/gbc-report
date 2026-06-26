@@ -1,0 +1,158 @@
+import { parse, stringify } from "yaml";
+
+import type { ConfigForm } from "@/types";
+
+const SHANGHAI_TIME_ZONE = "Asia/Shanghai";
+const SHANGHAI_INPUT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
+const ISO_TIMEZONE_PATTERN = /(?:Z|[+-]\d{2}:\d{2})$/i;
+const FIRST_RUN_LOOKBACK_DAYS = 7;
+
+export const DEFAULT_FORM: ConfigForm = {
+  host_uid: "",
+  cookie: "",
+  user_agent:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+  dynamic_start_at: "",
+  min_delay: 2.0,
+  max_delay: 5.0,
+  api_base_url: "https://token-plan-cn.xiaomimimo.com/v1",
+  api_key: "",
+  model: "mimo-v2.5",
+  max_concurrency: 5,
+  request_timeout: 60.0,
+};
+
+export function parseConfig(raw: string): ConfigForm {
+  const data = parse(raw) as Record<string, unknown> | null;
+  const scraper = readRecord(data?.scraper);
+  const classifier = readRecord(data?.classifier);
+
+  return {
+    host_uid: readString(scraper.host_uid, DEFAULT_FORM.host_uid),
+    cookie: readString(scraper.cookie, DEFAULT_FORM.cookie),
+    user_agent: readString(scraper.user_agent, DEFAULT_FORM.user_agent),
+    dynamic_start_at: isoToShanghaiInput(
+      readString(scraper.dynamic_start_at, DEFAULT_FORM.dynamic_start_at),
+    ),
+    min_delay: readNumber(scraper.min_delay, DEFAULT_FORM.min_delay),
+    max_delay: readNumber(scraper.max_delay, DEFAULT_FORM.max_delay),
+    api_base_url: readString(classifier.api_base_url, DEFAULT_FORM.api_base_url),
+    api_key: readString(classifier.api_key, DEFAULT_FORM.api_key),
+    model: readString(classifier.model, DEFAULT_FORM.model),
+    max_concurrency: readNumber(
+      classifier.max_concurrency,
+      DEFAULT_FORM.max_concurrency,
+    ),
+    request_timeout: readNumber(classifier.request_timeout, DEFAULT_FORM.request_timeout),
+  };
+}
+
+export function withDefaultDynamicStart(value: ConfigForm, now: Date = new Date()) {
+  if (value.dynamic_start_at.trim()) return value;
+  return {
+    ...value,
+    dynamic_start_at: defaultDynamicStartInput(now),
+  };
+}
+
+export function buildConfigYaml(value: ConfigForm) {
+  return stringify({
+    scraper: {
+      host_uid: value.host_uid.trim(),
+      cookie: value.cookie,
+      user_agent: value.user_agent,
+      dynamic_start_at: shanghaiInputToIso(value.dynamic_start_at),
+      min_delay: value.min_delay,
+      max_delay: value.max_delay,
+    },
+    classifier: {
+      api_base_url: value.api_base_url.trim(),
+      api_key: value.api_key,
+      model: value.model.trim(),
+      max_concurrency: value.max_concurrency,
+      request_timeout: value.request_timeout,
+    },
+  });
+}
+
+export function validateForm(value: ConfigForm) {
+  const settingsError = validateConfigSettings(value);
+  if (settingsError) return settingsError;
+  if (!value.host_uid.trim()) return "请先填写 B 站 UID。";
+  if (!value.api_key.trim()) return "请先填写 API Key。";
+  return "";
+}
+
+export function validateConfigSettings(value: ConfigForm) {
+  if (value.dynamic_start_at.trim() && !isValidShanghaiInput(value.dynamic_start_at)) {
+    return "动态开始时间格式无效，请重新选择东八区时间。";
+  }
+  if (value.max_delay < value.min_delay) return "最大延迟不能小于最小延迟。";
+  return "";
+}
+
+export function isoToShanghaiInput(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (!ISO_TIMEZONE_PATTERN.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    return trimmed.slice(0, 16);
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SHANGHAI_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+
+  const readPart = (type: string) =>
+    parts.find((part) => part.type === type)?.value || "";
+
+  return `${readPart("year")}-${readPart("month")}-${readPart("day")}T${readPart("hour")}:${readPart("minute")}`;
+}
+
+export function shanghaiInputToIso(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+
+  const withoutMilliseconds = trimmed.split(".")[0];
+  const withSeconds = withoutMilliseconds.length === 16
+    ? `${withoutMilliseconds}:00`
+    : withoutMilliseconds;
+  return `${withSeconds}+08:00`;
+}
+
+export function defaultDynamicStartInput(now: Date = new Date()) {
+  const sevenDaysAgo = new Date(now.getTime() - FIRST_RUN_LOOKBACK_DAYS * 86400 * 1000);
+  return isoToShanghaiInput(sevenDaysAgo.toISOString());
+}
+
+function readRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+}
+
+function readString(value: unknown, fallback: string) {
+  return typeof value === "string" ? value : fallback;
+}
+
+function readNumber(value: unknown, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function isValidShanghaiInput(value: string) {
+  const trimmed = value.trim();
+  if (!SHANGHAI_INPUT_PATTERN.test(trimmed)) return false;
+
+  const date = new Date(shanghaiInputToIso(trimmed));
+  if (Number.isNaN(date.getTime())) return false;
+
+  return isoToShanghaiInput(date.toISOString()) === trimmed.slice(0, 16);
+}

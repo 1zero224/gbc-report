@@ -67,8 +67,20 @@ class ScraperConfig:
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
     )
 
+    chrome_profile_dir: str = ""
+    """浏览器持久化 profile 目录；为空时使用运行目录下的临时 profile。"""
+
+    browser_executable_path: str = ""
+    """系统 Chromium 浏览器可执行文件路径；为空时回退到 Patchright 默认 Chrome channel。"""
+
+    dynamic_start_at: str = ""
+    """动态采集开始时间，ISO 格式，东八区，例如 2026-06-06T12:03:01+08:00。"""
+
     lookback_days: int = 7
     """回溯天数。"""
+
+    since_timestamp: int = 0
+    """精确回溯起点 Unix 时间戳；大于 0 时优先于 lookback_days。"""
 
     min_delay: float = 2.0
     """滚动操作间最小随机延迟（秒）。"""
@@ -110,7 +122,11 @@ class ScraperConfig:
             host_uid=host_uid or self.host_uid,
             cookie=cookie or self.cookie,
             user_agent=self.user_agent,
+            chrome_profile_dir=self.chrome_profile_dir,
+            browser_executable_path=self.browser_executable_path,
+            dynamic_start_at=self.dynamic_start_at,
             lookback_days=lookback_days or self.lookback_days,
+            since_timestamp=self.since_timestamp,
             min_delay=min_delay if min_delay is not None else self.min_delay,
             max_delay=max_delay if max_delay is not None else self.max_delay,
             max_retries=self.max_retries,

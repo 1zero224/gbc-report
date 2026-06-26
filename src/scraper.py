@@ -55,6 +55,21 @@ def _get_run_dir() -> Path:
     return Path.cwd()
 
 
+def resolve_cutoff_timestamp(config: ScraperConfig, now_ts: int | None = None) -> int:
+    """Resolve the scrape cutoff timestamp from exact state or day lookback."""
+    if config.since_timestamp > 0:
+        return int(config.since_timestamp)
+    current_ts = int(now_ts if now_ts is not None else time.time())
+    return current_ts - config.lookback_days * 86400
+
+
+def resolve_profile_dir(config: ScraperConfig, run_dir: Path | None = None) -> Path:
+    """Resolve browser profile directory without writing into portable app dir."""
+    if config.chrome_profile_dir:
+        return Path(config.chrome_profile_dir)
+    return (run_dir or _get_run_dir()) / _PROFILE_DIR_NAME
+
+
 # ---------------------------------------------------------------------------
 # Scraper
 # ---------------------------------------------------------------------------
@@ -63,7 +78,7 @@ def _get_run_dir() -> Path:
 class Scraper:
     """异步动态数据采集器（浏览器驱动）。
 
-    使用系统 Chrome 的持久化上下文，与 cookie_fetcher 共享用户数据目录，
+    使用系统 Chromium 浏览器的持久化上下文，与 cookie_fetcher 共享用户数据目录，
     登录状态可在多次运行间保持。
 
     Usage::
@@ -85,18 +100,31 @@ class Scraper:
     # ---- context manager ------------------------------------------------
 
     async def __aenter__(self) -> "Scraper":
-        profile_dir = _get_run_dir() / _PROFILE_DIR_NAME
+        profile_dir = resolve_profile_dir(self._cfg)
         profile_dir.mkdir(parents=True, exist_ok=True)
 
         self._playwright = await async_playwright().start()
 
-        self._context = await self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(profile_dir),
-            headless=True,
-            channel="chrome",
-            user_agent=self._cfg.user_agent,
-            viewport={"width": 1707, "height": 898},
-        )
+        launch_options: dict[str, Any] = {
+            "user_data_dir": str(profile_dir),
+            "headless": True,
+            "user_agent": self._cfg.user_agent,
+            "viewport": {"width": 1707, "height": 898},
+        }
+        if self._cfg.browser_executable_path:
+            launch_options["executable_path"] = self._cfg.browser_executable_path
+        else:
+            launch_options["channel"] = "chrome"
+
+        try:
+            self._context = await self._playwright.chromium.launch_persistent_context(
+                **launch_options,
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "启动浏览器失败。采集阶段需要已安装的 Google Chrome 或 Microsoft Edge；"
+                "已填写 Cookie 时不会再打开浏览器登录，但仍需要浏览器加载 B 站动态页。"
+            ) from exc
 
         if self._cfg.cookie:
             await self._apply_cookies(self._context)
@@ -127,7 +155,7 @@ class Scraper:
         if not self._page:
             raise RuntimeError("Scraper 未初始化——请使用 async with")
 
-        cutoff_ts = int(time.time()) - self._cfg.lookback_days * 86400
+        cutoff_ts = resolve_cutoff_timestamp(self._cfg)
         self._responses.clear()
         self._pages_fetched = 0
 

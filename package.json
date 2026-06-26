@@ -1,0 +1,37 @@
+{
+  "name": "gbc-report-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "dev:ui": "vite --host 127.0.0.1 --port 1420",
+    "build": "npm run build:sidecar && tauri build",
+    "build:ui": "vite build",
+    "typecheck": "tsc --noEmit",
+    "build:sidecar": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_sidecar.ps1",
+    "portable": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_portable.ps1"
+  },
+  "dependencies": {
+    "@radix-ui/react-slot": "^1.2.5",
+    "@tauri-apps/api": "^2.9.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^3.6.0",
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.0",
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/node": "^25.9.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

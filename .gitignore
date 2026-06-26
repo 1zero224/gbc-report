@@ -31,6 +31,29 @@ Thumbs.db
 
 # === Project Specific ===
 
+# Node / Tauri frontend
+node_modules/
+ui/dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*.exe
+src-tauri/binaries/*-pc-windows-msvc*
+
+# Design source files
+*.psd
+*.icns
+
+# Logo and icon assets (not needed in repo)
+logo/
+logo.png
+src-tauri/icons/
+
+# Build and packaging scripts
+scripts/
+
+# Generated reports directory
+missing-reports/
+
 # Temporary Chrome profile (runtime data)
 .tmp_chrome_profile/
 
