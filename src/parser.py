@@ -86,16 +86,40 @@ class OpusContent(BaseModel):
     pics: list[OpusPic] = Field(default_factory=list)
 
 
+class CommonContent(BaseModel):
+    """MAJOR_TYPE_COMMON → common — 通用卡片动态（如活动/漫画/直播预约卡片）。"""
+
+    title: str = ""
+    desc: str = ""
+    cover: str = ""
+    jump_url: str = ""
+
+
 class MajorContent(BaseModel):
-    """module_dynamic.major — 主内容卡片（仅保留 archive / opus）。"""
+    """module_dynamic.major — 主内容卡片（支持 archive / opus / common）。"""
 
     type: str = ""
     archive: Optional[ArchiveContent] = None
     opus: Optional[OpusContent] = None
+    common: Optional[CommonContent] = None
+
+
+class StatItem(BaseModel):
+    """module_stat 单项计数。"""
+
+    count: int = 0
+
+
+class ModuleStat(BaseModel):
+    """module_stat — 互动统计（点赞/评论/转发）。"""
+
+    like: Optional[StatItem] = None
+    comment: Optional[StatItem] = None
+    forward: Optional[StatItem] = None
 
 
 class DescContent(BaseModel):
-    """module_dynamic.desc — 转发附言。"""
+    """module_dynamic.desc — 转发附言或纯文字动态正文。"""
 
     text: str = ""
 
@@ -112,6 +136,7 @@ class FeedModules(BaseModel):
 
     module_author: Optional[ModuleAuthor] = None
     module_dynamic: Optional[ModuleDynamic] = None
+    module_stat: Optional[ModuleStat] = None
     module_tag: Optional[dict[str, Any]] = None
 
 
@@ -180,6 +205,12 @@ class TextDynamic(BaseModel):
     """转发来源（仅 type=1 时有值），递归解析。"""
     external_url: str = ""
     """非 B 站来源链接。"""
+    likes: int = 0
+    """点赞数。"""
+    comments: int = 0
+    """评论数。"""
+    reposts: int = 0
+    """转发数。"""
     provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
     """经 manifest 关联的外部推文证据。"""
 
@@ -210,6 +241,12 @@ class PostDynamic(BaseModel):
     """发布者。"""
     external_url: str = ""
     """非 B 站来源链接。"""
+    likes: int = 0
+    """点赞数。"""
+    comments: int = 0
+    """评论数。"""
+    reposts: int = 0
+    """转发数。"""
     provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
     """经 manifest 关联的外部推文证据。"""
 
@@ -324,15 +361,43 @@ def _parse_duration_text(text: str) -> int:
     return 0
 
 
+def _extract_stats(item: FeedItem) -> tuple[int, int, int]:
+    """从 FeedItem 中安全提取 (likes, comments, reposts)。"""
+    stat = item.modules.module_stat if item.modules else None
+    if not stat:
+        return 0, 0, 0
+    likes = stat.like.count if stat.like else 0
+    comments = stat.comment.count if stat.comment else 0
+    reposts = stat.forward.count if stat.forward else 0
+    return likes, comments, reposts
+
+
+def is_weekly_report_dynamic(dynamic: ParsedDynamic) -> bool:
+    """判断动态是否为《刺刺周报》专栏自身，避免周报套娃收录。"""
+    if isinstance(dynamic, PostDynamic) and dynamic.dynamic_type == 64:
+        title = (dynamic.title or "").strip()
+        desc = (dynamic.description or "").strip()
+        if "刺刺周报" in title or "刺刺们好，欢迎收看本期刺刺周报" in desc:
+            return True
+    if isinstance(dynamic, TextDynamic):
+        text = (dynamic.content or "").strip()
+        if text.startswith("刺刺周报") or "刺刺们好，欢迎收看本期刺刺周报" in text:
+            return True
+    return False
+
+
 # ---------------------------------------------------------------------------
 # 动态类型映射
 # ---------------------------------------------------------------------------
 
 _TYPE_MAP: dict[str, int] = {
     "DYNAMIC_TYPE_DRAW": 2,
+    "DYNAMIC_TYPE_WORD": 4,
     "DYNAMIC_TYPE_AV": 8,
     "DYNAMIC_TYPE_FORWARD": 1,
     "DYNAMIC_TYPE_ARTICLE": 64,
+    "DYNAMIC_TYPE_COMMON_VERTICAL": 2048,
+    "DYNAMIC_TYPE_COMMON_SQUARE": 2048,
 }
 
 
@@ -353,7 +418,10 @@ def _parse_draw(item: FeedItem) -> TextDynamic:
     opus = md.major.opus if (md and md.major) else None
 
     content = opus.summary.text if (opus and opus.summary) else ""
+    if not content and md and md.desc:
+        content = md.desc.text
     pics = opus.pics if opus else []
+    likes, comments, reposts = _extract_stats(item)
 
     return TextDynamic(
         dynamic_id=item.id_str,
@@ -362,6 +430,72 @@ def _parse_draw(item: FeedItem) -> TextDynamic:
         content=content,
         media=_extract_media(pics),
         user=_extract_user(author),
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
+    )
+
+
+def _parse_word(item: FeedItem) -> TextDynamic:
+    """解析 DYNAMIC_TYPE_WORD → TextDynamic (type=4)。"""
+    modules = item.modules
+    author = modules.module_author if modules else None
+    md = modules.module_dynamic if modules else None
+    opus = md.major.opus if (md and md.major) else None
+
+    content = ""
+    if md and md.desc and md.desc.text:
+        content = md.desc.text
+    elif opus and opus.summary and opus.summary.text:
+        content = opus.summary.text
+    likes, comments, reposts = _extract_stats(item)
+
+    return TextDynamic(
+        dynamic_id=item.id_str,
+        dynamic_type=4,
+        timestamp=_extract_timestamp(item),
+        content=content,
+        media=[],
+        user=_extract_user(author),
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
+    )
+
+
+def _parse_common(item: FeedItem) -> TextDynamic:
+    """解析 DYNAMIC_TYPE_COMMON_VERTICAL/SQUARE → TextDynamic (type=2048)。"""
+    modules = item.modules
+    author = modules.module_author if modules else None
+    md = modules.module_dynamic if modules else None
+    common = md.major.common if (md and md.major) else None
+    desc_text = md.desc.text.strip() if (md and md.desc and md.desc.text) else ""
+
+    parts: list[str] = []
+    if desc_text:
+        parts.append(desc_text)
+    if common:
+        if common.title and common.title not in desc_text:
+            parts.append(common.title)
+        if common.desc and common.desc not in desc_text:
+            parts.append(common.desc)
+    content = "\n".join(parts)
+
+    media: list[MediaItem] = []
+    if common and common.cover:
+        media.append(MediaItem(url=common.cover, width=0, height=0))
+
+    likes, comments, reposts = _extract_stats(item)
+    return TextDynamic(
+        dynamic_id=item.id_str,
+        dynamic_type=2048,
+        timestamp=_extract_timestamp(item),
+        content=content,
+        media=media,
+        user=_extract_user(author),
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
     )
 
 
@@ -371,6 +505,7 @@ def _parse_av(item: FeedItem) -> PostDynamic:
     author = modules.module_author if modules else None
     md = modules.module_dynamic if modules else None
     archive = md.major.archive if (md and md.major) else None
+    likes, comments, reposts = _extract_stats(item)
 
     return PostDynamic(
         dynamic_id=item.id_str,
@@ -383,6 +518,9 @@ def _parse_av(item: FeedItem) -> PostDynamic:
         cover_url=archive.cover if archive else "",
         duration=_parse_duration_text(archive.duration_text) if archive else 0,
         user=_extract_user(author),
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
     )
 
 
@@ -399,6 +537,7 @@ def _parse_forward(item: FeedItem) -> TextDynamic:
     if item.orig:
         origin = _parse_orig_item(item.orig)
 
+    likes, comments, reposts = _extract_stats(item)
     return TextDynamic(
         dynamic_id=item.id_str,
         dynamic_type=1,
@@ -406,6 +545,9 @@ def _parse_forward(item: FeedItem) -> TextDynamic:
         content=content,
         user=_extract_user(author),
         origin=origin,
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
     )
 
 
@@ -419,6 +561,7 @@ def _parse_article(item: FeedItem) -> PostDynamic:
     pics = opus.pics if opus else []
     cover = pics[0].url if pics else ""
     rid = item.basic.rid_str if item.basic else ""
+    likes, comments, reposts = _extract_stats(item)
 
     return PostDynamic(
         dynamic_id=item.id_str,
@@ -429,6 +572,9 @@ def _parse_article(item: FeedItem) -> PostDynamic:
         description=opus.summary.text if (opus and opus.summary) else "",
         cover_url=cover,
         user=_extract_user(author),
+        likes=likes,
+        comments=comments,
+        reposts=reposts,
     )
 
 
@@ -452,12 +598,16 @@ def _dispatch_item(item: FeedItem) -> ParsedDynamic:
     dyn_type = item.type
     if dyn_type == "DYNAMIC_TYPE_DRAW":
         return _parse_draw(item)
+    if dyn_type == "DYNAMIC_TYPE_WORD":
+        return _parse_word(item)
     if dyn_type == "DYNAMIC_TYPE_AV":
         return _parse_av(item)
     if dyn_type == "DYNAMIC_TYPE_FORWARD":
         return _parse_forward(item)
     if dyn_type == "DYNAMIC_TYPE_ARTICLE":
         return _parse_article(item)
+    if dyn_type in ("DYNAMIC_TYPE_COMMON_VERTICAL", "DYNAMIC_TYPE_COMMON_SQUARE"):
+        return _parse_common(item)
 
     logger.warning("未识别的动态类型 %s，按图文兜底处理", dyn_type)
     return _parse_draw(item)

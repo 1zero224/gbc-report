@@ -9,6 +9,7 @@ import {
   Clipboard,
   Clock,
   ExternalLink,
+  FileCheck2,
   FolderOpen,
   History,
   Play,
@@ -20,6 +21,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { ReviewPanel } from "@/components/review-panel";
 import { TitleBar } from "@/components/title-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,11 +46,11 @@ import {
   withDefaultDynamicStart,
 } from "@/lib/config";
 import { formatDateTime, formatRange, readableError, statusText, statusVariant } from "@/lib/format";
-import { runGenerate, runSidecarOnce } from "@/lib/sidecar";
+import { loadReportForReview, runGenerate, runSidecarOnce, saveReviewAndRerender } from "@/lib/sidecar";
 import { hasTauriRuntime } from "@/lib/tauri";
-import type { AppPaths, ConfigForm, HistoryItem, SidecarEvent, Status } from "@/types";
+import type { AppPaths, ConfigForm, HistoryItem, ReviewReportData, SidecarEvent, Status } from "@/types";
 
-type WorkspaceView = "config" | "logs" | "history";
+type WorkspaceView = "config" | "logs" | "review" | "history";
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CopyState = "idle" | "copying" | "copied";
 type DateParts = {
@@ -91,6 +93,10 @@ function App() {
   const [activeView, setActiveView] = useState<WorkspaceView>("config");
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [copyFeedback, setCopyFeedback] = useState<{ id: string; state: CopyState } | null>(null);
+  const [reviewTarget, setReviewTarget] = useState<HistoryItem | null>(null);
+  const [reviewReport, setReviewReport] = useState<ReviewReportData | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewSaving, setReviewSaving] = useState(false);
 
   const canGenerate = useMemo(() => {
     return (
@@ -130,15 +136,17 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [copyFeedback]);
 
-  const refreshHistory = useCallback(async () => {
+  const refreshHistory = useCallback(async (): Promise<HistoryItem[]> => {
     if (!hasTauriRuntime()) {
       setHistory([]);
-      return;
+      return [];
     }
 
     const raw = await invoke<string>("read_history");
     const parsed = JSON.parse(raw) as HistoryItem[];
-    setHistory(Array.isArray(parsed) ? parsed : []);
+    const list = Array.isArray(parsed) ? parsed : [];
+    setHistory(list);
+    return list;
   }, []);
 
   const loadConfig = useCallback(async () => {
@@ -292,10 +300,14 @@ function App() {
         }
       }
 
-      await runGenerate(paths, handleSidecarEvent);
-      await refreshHistory();
+      const generatedRecord = await runGenerate(paths, handleSidecarEvent, { autoCopy: false });
+      const latestHistory = await refreshHistory();
       await loadConfig();
       setStatus((current) => (current === "error" ? "error" : "success"));
+      const targetRecord = generatedRecord || latestHistory[0] || null;
+      if (targetRecord) {
+        await openReview(targetRecord);
+      }
     } catch (error) {
       fail(readableError(error));
     }
@@ -304,7 +316,7 @@ function App() {
   const handleSidecarEvent = (event: SidecarEvent) => {
     if (event.type === "progress") appendLog(event.message);
     if (event.type === "success") {
-      appendLog(event.message || "已完成并复制到剪贴板");
+      appendLog(event.message || "生成完成，已自动进入审校页（确认无误后点击复制富文本）");
       setStatus("success");
     }
     if (event.type === "error") fail(event.message);
@@ -328,6 +340,49 @@ function App() {
       fail(readableError(error));
     }
   };
+
+  const openReview = useCallback(async (item: HistoryItem) => {
+    setReviewTarget(item);
+    setActiveView("review");
+    setLastError("");
+    if (!hasTauriRuntime()) {
+      setReviewReport(null);
+      return;
+    }
+    setReviewLoading(true);
+    try {
+      const data = await loadReportForReview(item.json_path);
+      setReviewReport(data);
+    } catch (error) {
+      setReviewReport(null);
+      fail(readableError(error));
+    } finally {
+      setReviewLoading(false);
+    }
+  }, [fail]);
+
+  const saveReview = useCallback(async (copyToClipboard: boolean) => {
+    if (!reviewTarget || !reviewReport) return;
+    if (!hasTauriRuntime()) {
+      fail("请在桌面应用中保存审校结果。");
+      return;
+    }
+    setReviewSaving(true);
+    setLastError("");
+    try {
+      const event = await saveReviewAndRerender(reviewTarget, reviewReport, copyToClipboard);
+      if (event.type === "success" && event.message) {
+        appendLog(event.message);
+      } else {
+        appendLog("审校已保存并重新渲染");
+      }
+      setStatus("success");
+    } catch (error) {
+      fail(readableError(error));
+    } finally {
+      setReviewSaving(false);
+    }
+  }, [appendLog, fail, reviewReport, reviewTarget]);
 
   const openLocalPath = async (path: string) => {
     try {
@@ -367,13 +422,33 @@ function App() {
               <ConfigPanel form={form} updateField={updateField} />
             ) : null}
             {activeView === "logs" ? (
-              <LogPanel logs={logs} lastError={lastError} />
+              <LogPanel
+                logs={logs}
+                lastError={lastError}
+                canRetry={canGenerate}
+                onRetry={generate}
+                onOpenConfig={() => setActiveView("config")}
+              />
+            ) : null}
+            {activeView === "review" ? (
+              <ReviewPanel
+                target={reviewTarget}
+                report={reviewReport}
+                loading={reviewLoading}
+                saving={reviewSaving}
+                retrying={status === "running"}
+                onChange={setReviewReport}
+                onSave={saveReview}
+                onRetryGenerate={generate}
+                onOpenConfig={() => setActiveView("config")}
+              />
             ) : null}
             {activeView === "history" ? (
               <HistoryPanel
                 history={history}
                 copyFeedback={copyFeedback}
                 onCopy={copyRichtext}
+                onReview={openReview}
                 onOpen={openLocalPath}
                 onRefresh={refreshHistory}
               />
@@ -420,6 +495,7 @@ function SideRail({
       <nav className="grid gap-1 text-sm" aria-label="工作区栏目">
         <RailItem icon={<Settings2 />} label="配置" active={activeView === "config"} onClick={() => onViewChange("config")} />
         <RailItem icon={<TerminalSquare />} label="状态日志" active={activeView === "logs"} onClick={() => onViewChange("logs")} />
+        <RailItem icon={<FileCheck2 />} label="快速审校" active={activeView === "review"} onClick={() => onViewChange("review")} />
         <RailItem icon={<History />} label="历史生成" active={activeView === "history"} onClick={() => onViewChange("history")} />
       </nav>
 
@@ -433,7 +509,7 @@ function SideRail({
       <div className="mt-auto grid gap-2 pt-5">
         <Button className="h-11 rounded-lg" disabled={!canGenerate} onClick={onGenerate} type="button">
           <Play className="size-4" />
-          {status === "running" ? "运行中" : "生成并复制"}
+          {status === "running" ? "运行中" : "生成并审校"}
         </Button>
         <Button
           className="border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-accent hover:text-accent-foreground data-[save-state=saved]:border-[#98c379]/60 data-[save-state=saved]:bg-[#98c379]/12 data-[save-state=saved]:text-[#98c379]"
@@ -548,6 +624,14 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
                 <NumberField label="请求超时" value={form.request_timeout} min={10} step={5} onChange={(value) => updateField("request_timeout", value)} />
                 <NumberField label="最小延迟" value={form.min_delay} min={0} step={0.5} onChange={(value) => updateField("min_delay", value)} />
                 <NumberField label="最大延迟" value={form.max_delay} min={0} step={0.5} onChange={(value) => updateField("max_delay", value)} />
+                <FormField className="col-span-2" label="默认审核人（自动填入落款）">
+                  <Input
+                    value={form.reviewer}
+                    onChange={(event) => updateField("reviewer", event.target.value)}
+                    placeholder="例如 A2u7 / PlutoQiu"
+                    spellCheck={false}
+                  />
+                </FormField>
                 <FormField className="col-span-2" label="Gemini 思考档位（可选）">
                   <Select value={form.gemini_thinking_level} onChange={(event) => updateField("gemini_thinking_level", event.target.value)}>
                     <option value="">不指定</option>
@@ -558,6 +642,40 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
                     <option value="xhigh">xhigh</option>
                   </Select>
                 </FormField>
+                <div className="col-span-2 grid gap-2 pt-1 text-xs text-foreground">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.enable_batch_calibration}
+                      onChange={(event) => updateField("enable_batch_calibration", event.target.checked)}
+                    />
+                    启用二阶段全局批量校准（同类对齐、事件聚类、过期日程清理）
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.show_item_summary}
+                      onChange={(event) => updateField("show_item_summary", event.target.checked)}
+                    />
+                    短图文卡片上方输出一句话导读
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.group_by_topic}
+                      onChange={(event) => updateField("group_by_topic", event.target.checked)}
+                    />
+                    同分类下相同主题（≥2条）自动按小标题聚合
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={form.strict_preflight}
+                      onChange={(event) => updateField("strict_preflight", event.target.checked)}
+                    />
+                    启用发布前质量门禁（拦截整期重复、采集不完整时保留起点）
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -855,11 +973,35 @@ function NumberField({ label, value, min, step, onChange }: { label: string; val
   );
 }
 
-function LogPanel({ logs, lastError }: { logs: string[]; lastError: string }) {
+function LogPanel({
+  logs,
+  lastError,
+  canRetry,
+  onRetry,
+  onOpenConfig,
+}: {
+  logs: string[];
+  lastError: string;
+  canRetry: boolean;
+  onRetry: () => void;
+  onOpenConfig: () => void;
+}) {
   return (
     <Card className="h-full min-h-0 overflow-hidden">
-      <CardHeader className="border-b border-border/80">
+      <CardHeader className="flex-row items-center justify-between border-b border-border/80">
         <CardTitle className="flex items-center gap-2"><TerminalSquare className="size-4" />状态日志</CardTitle>
+        {lastError ? (
+          <div className="flex items-center gap-1.5">
+            <Button size="sm" variant="outline" type="button" onClick={onOpenConfig}>
+              <Settings2 className="size-3.5" />
+              调整配置
+            </Button>
+            <Button size="sm" variant="default" type="button" disabled={!canRetry} onClick={onRetry}>
+              <RefreshCw className="size-3.5" />
+              重试生成
+            </Button>
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent className="min-h-0 flex-1 overflow-auto bg-console p-3 font-mono text-xs leading-5 text-console-foreground">
         {lastError ? <div className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-destructive">{lastError}</div> : null}
@@ -873,12 +1015,14 @@ function HistoryPanel({
   history,
   copyFeedback,
   onCopy,
+  onReview,
   onOpen,
   onRefresh,
 }: {
   history: HistoryItem[];
   copyFeedback: { id: string; state: CopyState } | null;
   onCopy: (item: HistoryItem) => void;
+  onReview: (item: HistoryItem) => void;
   onOpen: (path: string) => void;
   onRefresh: () => void;
 }) {
@@ -902,6 +1046,15 @@ function HistoryPanel({
                 <div className="mt-1 text-xs text-muted-foreground">{item.dynamic_count} 条 · {formatRange(item.since, item.until)}</div>
               </div>
               <div className="flex items-center gap-1">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  title="快速审校"
+                  type="button"
+                  onClick={() => onReview(item)}
+                >
+                  <FileCheck2 />
+                </Button>
                 <Button
                   size="icon-sm"
                   variant="ghost"

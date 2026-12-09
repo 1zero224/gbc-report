@@ -62,6 +62,11 @@ def dump_classified_to_json(report: ClassificationReport, json_path: str) -> Non
     data: dict[str, Any] = {
         "dynamics": [c.model_dump(exclude_none=True) for c in report.dynamics],
         "highlights": report.highlights,
+        "preflight": report.preflight,
+        "issue_title": report.issue_title,
+        "reviewer": report.reviewer,
+        "show_item_summary": report.show_item_summary,
+        "group_by_topic": report.group_by_topic,
     }
     os.makedirs(os.path.dirname(json_path) or ".", exist_ok=True)
     with open(json_path, "w", encoding="utf-8") as f:
@@ -89,9 +94,19 @@ def load_classified_from_json(json_path: str) -> ClassificationReport:
     if isinstance(raw, list):
         raw_list = raw
         highlights: list[str] = []
+        preflight: dict[str, Any] = {}
+        issue_title = ""
+        reviewer = ""
+        show_item_summary = True
+        group_by_topic = True
     else:
         raw_list = raw.get("dynamics", [])
         highlights = raw.get("highlights", [])
+        preflight = raw.get("preflight", {}) if isinstance(raw.get("preflight"), dict) else {}
+        issue_title = str(raw.get("issue_title", "") or "")
+        reviewer = str(raw.get("reviewer", "") or "")
+        show_item_summary = bool(raw.get("show_item_summary", True))
+        group_by_topic = bool(raw.get("group_by_topic", True))
 
     dynamics: list[ClassifiedDynamic] = []
     for item in raw_list:
@@ -101,6 +116,10 @@ def load_classified_from_json(json_path: str) -> ClassificationReport:
             reasoning=item.get("reasoning", ""),
             summary=item.get("summary", ""),
             member=item.get("member", ""),
+            topic=str(item.get("topic", "") or ""),
+            importance=int(item.get("importance", 2) or 2),
+            excluded=bool(item.get("excluded", False)),
+            exclude_reason=str(item.get("exclude_reason", "") or ""),
             source=source,
         ))
 
@@ -108,7 +127,15 @@ def load_classified_from_json(json_path: str) -> ClassificationReport:
         "已加载: dynamics=%d, highlights=%d — %s",
         len(dynamics), len(highlights), json_path,
     )
-    return ClassificationReport(dynamics=dynamics, highlights=highlights)
+    return ClassificationReport(
+        dynamics=dynamics,
+        highlights=highlights,
+        preflight=preflight,
+        issue_title=issue_title,
+        reviewer=reviewer,
+        show_item_summary=show_item_summary,
+        group_by_topic=group_by_topic,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -177,19 +204,25 @@ def format_duration(seconds: int) -> str:
 
 def build_entries(
     dynamics: list[ClassifiedDynamic],
+    *,
+    include_excluded: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
     """按分类聚合动态，构建每条的通用渲染数据。
 
     成员动态条目额外包含 ``member`` 字段，渲染时可按成员子分组。
+    默认自动过滤 ``excluded=True`` 的条目。
     """
     categories: dict[str, list[dict[str, Any]]] = {
         cat: [] for cat in CATEGORY_ORDER
     }
     for item in dynamics:
+        if not include_excluded and item.excluded:
+            continue
         source = item.source
         ts = source.timestamp
 
-        text = truncate_text(extract_text(source))
+        raw_text = extract_text(source)
+        text = truncate_text(raw_text)
         url = build_link(source)
         time_str = format_timestamp(ts)
 
@@ -202,9 +235,25 @@ def build_entries(
             origin_text = truncate_text(extract_text(origin))
             _origin_source = origin
 
+        summary_clean = " ".join((item.summary or "").split())
+        raw_clean = " ".join(raw_text.split())
+        # 视频卡片自带标题，无需额外导读；图文/转发且正文较短时附加多模态导读
+        is_video = isinstance(source, PostDynamic) and source.dynamic_type == 8
+        needs_caption = (
+            not is_video
+            and bool(summary_clean)
+            and len(raw_clean) <= 18
+            and summary_clean != raw_clean
+        )
+
         entry: dict[str, Any] = {
             "time": time_str,
             "text": text,
+            "summary": summary_clean,
+            "needs_caption": needs_caption,
+            "topic": (item.topic or "").strip(),
+            "importance": item.importance,
+            "likes": getattr(source, "likes", 0),
             "url": url,
             "origin_url": origin_url,
             "origin_text": origin_text,
@@ -222,16 +271,58 @@ def build_entries(
     return categories
 
 
+def build_topic_groups(
+    entries: list[dict[str, Any]],
+    *,
+    group_by_topic: bool = True,
+) -> list[dict[str, Any]]:
+    """将同一分类下具有相同 topic（出现 >= 2 次）的条目聚合为子组。
+
+    只出现 1 次的 topic 不单独建组，避免标题碎片化。
+    """
+    if not group_by_topic or len(entries) < 2:
+        return [{"topic": "", "entries": entries}] if entries else []
+
+    topic_counts: dict[str, int] = {}
+    for e in entries:
+        t = (e.get("topic") or "").strip()
+        if t:
+            topic_counts[t] = topic_counts.get(t, 0) + 1
+
+    multi_topics = {t for t, c in topic_counts.items() if c >= 2}
+    if not multi_topics:
+        return [{"topic": "", "entries": entries}]
+
+    groups: list[dict[str, Any]] = []
+    topic_buckets: dict[str, list[dict[str, Any]]] = {}
+    ungrouped: list[dict[str, Any]] = []
+
+    for e in entries:
+        t = (e.get("topic") or "").strip()
+        if t in multi_topics:
+            if t not in topic_buckets:
+                topic_buckets[t] = []
+                groups.append({"topic": t, "entries": topic_buckets[t]})
+            topic_buckets[t].append(e)
+        else:
+            ungrouped.append(e)
+
+    if ungrouped:
+        groups.append({"topic": "", "entries": ungrouped})
+    return groups
+
+
 def build_member_subgroups(
     entries: list[dict[str, Any]],
+    *,
+    sort_and_group: bool = False,
 ) -> list[dict[str, Any]]:
     """将成员动态条目按 member 字段分组成子类别列表。
 
-    Args:
-        entries: 成员动态的条目列表（需含 ``member`` 字段）。
-
-    Returns:
-        按 MEMBER_ORDER 排列的子分组，每组含 ``member``、``entries``。
+    当 ``sort_and_group=True`` 时启用成员动态防刷屏：
+    1. 组内按 ``importance`` 降序 → ``likes`` 降序 → 发布时间倒序排列；
+    2. 生成 ``day_groups``：同一天连发 >= 3 条时加日期汇总提示（如 ``2026-11-13（共 4 条）``），
+       避免零碎日常刷屏淹没重点。
     """
     grouped: dict[str, list[dict[str, Any]]] = {}
     for e in entries:
@@ -240,6 +331,63 @@ def build_member_subgroups(
 
     result: list[dict[str, Any]] = []
     for m in MEMBER_ORDER:
-        if m in grouped:
-            result.append({"member": m, "entries": grouped[m]})
+        if m not in grouped:
+            continue
+        m_entries = list(grouped[m])
+        if sort_and_group:
+            m_entries.sort(
+                key=lambda item: (
+                    int(item.get("importance", 2) or 2),
+                    int(item.get("likes", 0) or 0),
+                    str(item.get("time", "")),
+                ),
+                reverse=True,
+            )
+            day_groups = _build_member_day_groups(m_entries)
+        else:
+            day_groups = [{"label": "", "entries": m_entries}]
+        result.append({
+            "member": m,
+            "entries": m_entries,
+            "day_groups": day_groups,
+        })
     return result
+
+
+def _build_member_day_groups(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """将成员同日高频动态（单日 >= 3 条）按日期分组并附条数提示，其余置顶展示。"""
+    day_counts: dict[str, int] = {}
+    for e in entries:
+        day = str(e.get("time", ""))[:10]
+        if len(day) == 10 and day[4] == "-":
+            day_counts[day] = day_counts.get(day, 0) + 1
+
+    burst_days = {d for d, c in day_counts.items() if c >= 3}
+    if not burst_days:
+        return [{"label": "", "entries": entries}]
+
+    highlights: list[dict[str, Any]] = []
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    day_order: list[str] = []
+
+    for e in entries:
+        day = str(e.get("time", ""))[:10]
+        imp = int(e.get("importance", 2) or 2)
+        if day in burst_days and imp < 3:
+            if day not in by_day:
+                by_day[day] = []
+                day_order.append(day)
+            by_day[day].append(e)
+        else:
+            highlights.append(e)
+
+    groups: list[dict[str, Any]] = []
+    if highlights:
+        groups.append({"label": "", "entries": highlights})
+    for day in sorted(day_order, reverse=True):
+        day_items = by_day[day]
+        groups.append({
+            "label": f"{day} 动态合集（共 {len(day_items)} 条）",
+            "entries": day_items,
+        })
+    return groups

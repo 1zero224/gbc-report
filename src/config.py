@@ -180,6 +180,9 @@ class ClassifierConfig:
     request_timeout: float = 60.0
     """单次 API 请求超时（秒）。"""
 
+    enable_batch_calibration: bool = True
+    """是否启用二阶段批量全局校准（同类对齐、事件聚类、过期日程清理）。"""
+
     # ---- 工厂方法 ---------------------------------------------------------
 
     @classmethod
@@ -214,7 +217,36 @@ class ClassifierConfig:
             max_completion_tokens=self.max_completion_tokens,
             max_images=self.max_images,
             request_timeout=self.request_timeout,
+            enable_batch_calibration=self.enable_batch_calibration,
         )
+
+
+# ---------------------------------------------------------------------------
+# Report 配置
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ReportConfig:
+    """周报排版与审校默认配置。"""
+
+    reviewer: str = ""
+    """默认审核人名称（渲染到落款『审核：xxx』）。"""
+
+    show_item_summary: bool = True
+    """是否在正文卡片上方显示多模态一句话导读（针对短正文图文尤为有效）。"""
+
+    group_by_topic: bool = True
+    """是否将同分类下相同主题（≥2条）的动态按小标题聚合。"""
+
+    strict_preflight: bool = True
+    """是否启用发布前质量门禁（窗口不完整时不推进状态、高重合度阻断）。"""
+
+    @classmethod
+    def from_yaml(cls, yaml_path: str = "") -> "ReportConfig":
+        section = _load_yaml_section(yaml_path, "report") if yaml_path else {}
+        kwargs = _apply_yaml_overrides(cls, section)
+        return cls(**kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -238,3 +270,9 @@ def load_configs(yaml_path: str | None = None) -> tuple[ScraperConfig, Classifie
     scraper = ScraperConfig.from_yaml(path)
     classifier = ClassifierConfig.from_yaml(path)
     return scraper, classifier
+
+
+def load_report_config(yaml_path: str | None = None) -> ReportConfig:
+    """加载周报排版与审校配置（YAML ``report`` 段）。"""
+    path = yaml_path or str(_DEFAULT_YAML_PATH)
+    return ReportConfig.from_yaml(path)

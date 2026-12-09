@@ -22,6 +22,7 @@ from src.renderer._common import (
     build_entries,
     build_link,
     build_member_subgroups,
+    build_topic_groups,
     extract_text,
     find_template_dir,
     format_duration,
@@ -191,9 +192,18 @@ def _build_origin_card_html(origin: ParsedDynamic) -> str:
     return _build_card_html(wrapper)
 
 
-def _build_html_entry(entry: dict[str, Any]) -> dict[str, str]:
-    """为单条 entry 构建 HTML 卡片（含可能的原动态卡片）。"""
+def _build_html_entry(
+    entry: dict[str, Any],
+    *,
+    show_item_summary: bool = False,
+) -> dict[str, str]:
+    """为单条 entry 构建 HTML 卡片（含可选导读摘要与原动态卡片）。"""
     result: dict[str, str] = {"card_html": _build_card_html(entry["_source"])}
+    caption_html = ""
+    if show_item_summary and entry.get("needs_caption") and entry.get("summary"):
+        escaped_summary = html_mod.escape(str(entry["summary"]))
+        caption_html = f'<p data-eva3-scoped=""><span data-eva3-scoped="">{escaped_summary}</span></p>'
+    result["caption_html"] = caption_html
     provenance: list[str] = []
     for match in entry.get("provenance_matches", []):
         author = match.get("author", {}) if isinstance(match, dict) else {}
@@ -275,25 +285,20 @@ def _wrap_clipboard_richtext(fragment_body: str) -> str:
 def render(
     dynamics: list[ClassifiedDynamic],
     highlights: list[str] | None = None,
+    *,
+    issue_title: str = "",
+    reviewer: str = "",
+    show_item_summary: bool = False,
+    group_by_topic: bool = False,
 ) -> str:
-    """将分类后的动态渲染为剪贴板兼容富文本。
-
-    返回完整的 ``Version:0.9`` 头部 + HTML 文档，
-    可直接粘贴到飞书 / 钉钉等富文本编辑器。
-
-    Args:
-        dynamics: 带分类标签的动态列表。
-        highlights: 本期重点摘要（可选）。
-
-    Returns:
-        剪贴板 CF_HTML 格式字符串。
-    """
+    """将分类后的动态渲染为剪贴板兼容富文本。"""
     if not dynamics:
         logger.warning("无分类数据可供渲染")
         return ""
 
     entries = build_entries(dynamics)
     date_now = datetime.now().strftime("%Y/%m")
+    title = issue_title.strip() or f"刺刺周报—{date_now} 第*期"
 
     cat_entries: list[dict[str, Any]] = []
     for cat_name in CATEGORY_ORDER:
@@ -302,32 +307,67 @@ def render(
             continue
 
         if cat_name == "成员动态":
-            # 成员动态按 member 子分组
-            subgroups = build_member_subgroups(items)
+            subgroups = build_member_subgroups(items, sort_and_group=group_by_topic)
             member_groups: list[dict[str, Any]] = []
             for sg in subgroups:
+                day_groups = [
+                    {
+                        "label": dg["label"],
+                        "entries": [
+                            _build_html_entry(entry, show_item_summary=show_item_summary)
+                            for entry in dg["entries"]
+                        ],
+                    }
+                    for dg in sg.get("day_groups", [{"label": "", "entries": sg["entries"]}])
+                ]
                 member_groups.append({
                     "member": sg["member"],
-                    "entries": [_build_html_entry(entry) for entry in sg["entries"]],
+                    "entries": [
+                        _build_html_entry(entry, show_item_summary=show_item_summary)
+                        for entry in sg["entries"]
+                    ],
+                    "day_groups": day_groups,
                 })
             cat_entries.append({
                 "name": cat_name,
                 "member_groups": member_groups,
+                "topic_groups": [],
             })
         else:
+            raw_topic_groups = build_topic_groups(items, group_by_topic=group_by_topic)
+            topic_groups = [
+                {
+                    "topic": tg["topic"],
+                    "entries": [
+                        _build_html_entry(entry, show_item_summary=show_item_summary)
+                        for entry in tg["entries"]
+                    ],
+                }
+                for tg in raw_topic_groups
+            ]
             cat_entries.append({
                 "name": cat_name,
-                "entries": [_build_html_entry(entry) for entry in items],
+                "topic_groups": topic_groups,
+                "entries": [
+                    _build_html_entry(entry, show_item_summary=show_item_summary)
+                    for entry in items
+                ],
             })
 
+    if not cat_entries:
+        logger.warning("所有动态均已剔除，无可渲染分类")
+        return ""
+
     logger.info(
-        "渲染 Richtext: 时间 %s, 有效分类 %d, highlights %d",
-        date_now, len(cat_entries), len(highlights or []),
+        "渲染 Richtext: 标题 %s, 有效分类 %d, highlights %d",
+        title, len(cat_entries), len(highlights or []),
     )
 
     template = _get_env().get_template("report.richtext.j2")
     fragment_body = template.render(
         date_now=date_now,
+        issue_title=title,
+        reviewer=reviewer.strip(),
         categories=cat_entries,
         highlights=highlights or [],
     )

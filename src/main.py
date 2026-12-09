@@ -27,7 +27,7 @@ from datetime import datetime
 
 from pathlib import Path
 
-from src.config import ScraperConfig, load_configs
+from src.config import ScraperConfig, load_configs, load_report_config
 from src.classifier import Classifier
 import yaml
 
@@ -150,6 +150,7 @@ async def async_main(args: argparse.Namespace) -> None:
     # ---- 加载配置：YAML → 环境变量 → 命令行 ----
     yaml_path = args.config or str(Path(__file__).resolve().parent.parent / "config.yaml")
     yaml_scraper, yaml_classifier = load_configs(yaml_path)
+    report_config = load_report_config(yaml_path)
 
     # =====================================================================
     # Phase 1 — 数据采集
@@ -197,6 +198,8 @@ async def async_main(args: argparse.Namespace) -> None:
 
     async with Scraper(scraper_config) as scraper:
         dynamics = await scraper.fetch_all()
+        if scraper.last_fetch_incomplete and scraper.last_fetch_warning:
+            logger.warning("采集完整性告警: %s", scraper.last_fetch_warning)
 
     if not dynamics:
         logger.warning("未采集到动态，流程终止")
@@ -226,7 +229,13 @@ async def async_main(args: argparse.Namespace) -> None:
     )
 
     classifier = Classifier(classifier_config)
-    report = await classifier.classify(dynamics)
+    report = await classifier.classify(
+        dynamics,
+        report_date=datetime.now().strftime("%Y-%m-%d"),
+    )
+    report.reviewer = report_config.reviewer
+    report.show_item_summary = report_config.show_item_summary
+    report.group_by_topic = report_config.group_by_topic
 
     logger.info("分类完成: dynamics=%d, highlights=%d",
                  len(report.dynamics), len(report.highlights))
@@ -248,7 +257,14 @@ async def async_main(args: argparse.Namespace) -> None:
 
     # 3b. 渲染 Markdown 报告
     md_path = os.path.join(report_dir, f"gbc_report_{date_str}.md")
-    markdown = renderer.render(report.dynamics, report.highlights)
+    markdown = renderer.render(
+        report.dynamics,
+        report.highlights,
+        issue_title=report.issue_title,
+        reviewer=report.reviewer,
+        show_item_summary=report.show_item_summary,
+        group_by_topic=report.group_by_topic,
+    )
     if not markdown:
         logger.error("Markdown 渲染结果为空")
         sys.exit(1)
@@ -258,7 +274,13 @@ async def async_main(args: argparse.Namespace) -> None:
 
     # 3c. 渲染独立 HTML 页面（浏览器直接打开）
     html_path = os.path.join(report_dir, f"gbc_report_{date_str}.html")
-    html_page = renderer.render_html(report.dynamics, report.highlights)
+    html_page = renderer.render_html(
+        report.dynamics,
+        report.highlights,
+        issue_title=report.issue_title,
+        reviewer=report.reviewer,
+        group_by_topic=report.group_by_topic,
+    )
     if not html_page:
         logger.error("HTML 页面渲染结果为空")
         sys.exit(1)
@@ -268,7 +290,14 @@ async def async_main(args: argparse.Namespace) -> None:
 
     # 3d. 渲染富文本（剪贴板格式）
     richtext_path = os.path.join(report_dir, f"gbc_report_{date_str}.richtext")
-    richtext_content = renderer.render_richtext(report.dynamics, report.highlights)
+    richtext_content = renderer.render_richtext(
+        report.dynamics,
+        report.highlights,
+        issue_title=report.issue_title,
+        reviewer=report.reviewer,
+        show_item_summary=report.show_item_summary,
+        group_by_topic=report.group_by_topic,
+    )
     if not richtext_content:
         logger.error("富文本渲染结果为空")
         sys.exit(1)

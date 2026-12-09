@@ -24,12 +24,18 @@ export const DEFAULT_FORM: ConfigForm = {
   gemini_thinking_level: "",
   max_concurrency: 5,
   request_timeout: 60.0,
+  enable_batch_calibration: true,
+  reviewer: "",
+  show_item_summary: true,
+  group_by_topic: true,
+  strict_preflight: true,
 };
 
 export function parseConfig(raw: string): ConfigForm {
   const data = parse(raw) as Record<string, unknown> | null;
   const scraper = readRecord(data?.scraper);
   const classifier = readRecord(data?.classifier);
+  const report = readRecord(data?.report);
 
   return {
     host_uid: readString(scraper.host_uid, DEFAULT_FORM.host_uid),
@@ -55,6 +61,17 @@ export function parseConfig(raw: string): ConfigForm {
       DEFAULT_FORM.max_concurrency,
     ),
     request_timeout: readNumber(classifier.request_timeout, DEFAULT_FORM.request_timeout),
+    enable_batch_calibration: readBoolean(
+      classifier.enable_batch_calibration,
+      DEFAULT_FORM.enable_batch_calibration,
+    ),
+    reviewer: readString(report.reviewer, DEFAULT_FORM.reviewer),
+    show_item_summary: readBoolean(
+      report.show_item_summary,
+      DEFAULT_FORM.show_item_summary,
+    ),
+    group_by_topic: readBoolean(report.group_by_topic, DEFAULT_FORM.group_by_topic),
+    strict_preflight: readBoolean(report.strict_preflight, DEFAULT_FORM.strict_preflight),
   };
 }
 
@@ -86,6 +103,13 @@ export function buildConfigYaml(value: ConfigForm) {
       gemini_thinking_level: value.gemini_thinking_level.trim(),
       max_concurrency: value.max_concurrency,
       request_timeout: value.request_timeout,
+      enable_batch_calibration: value.enable_batch_calibration,
+    },
+    report: {
+      reviewer: value.reviewer.trim(),
+      show_item_summary: value.show_item_summary,
+      group_by_topic: value.group_by_topic,
+      strict_preflight: value.strict_preflight,
     },
   });
 }
@@ -163,6 +187,10 @@ function readString(value: unknown, fallback: string) {
 
 function readNumber(value: unknown, fallback: number) {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function readBoolean(value: unknown, fallback: boolean) {
+  return typeof value === "boolean" ? value : fallback;
 }
 
 function isValidShanghaiInput(value: string) {

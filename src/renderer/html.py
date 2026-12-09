@@ -18,6 +18,7 @@ from src.renderer._common import (
     CATEGORY_ORDER,
     build_link,
     build_member_subgroups,
+    build_topic_groups,
     extract_text,
     find_template_dir,
     format_timestamp,
@@ -86,6 +87,8 @@ def _build_html_entries(
         cat: [] for cat in CATEGORY_ORDER
     }
     for item in dynamics:
+        if item.excluded:
+            continue
         source = item.source
 
         entry: dict[str, Any] = {
@@ -97,6 +100,9 @@ def _build_html_entries(
             "images": _extract_images(source),
             "origin": None,
             "member": item.member,
+            "topic": (item.topic or "").strip(),
+            "importance": item.importance,
+            "likes": getattr(source, "likes", 0),
             "provenance_matches": getattr(source, "provenance_matches", []),
         }
 
@@ -118,22 +124,19 @@ def _build_html_entries(
 def render(
     dynamics: list[ClassifiedDynamic],
     highlights: list[str] | None = None,
+    *,
+    issue_title: str = "",
+    reviewer: str = "",
+    group_by_topic: bool = False,
 ) -> str:
-    """将分类后的动态渲染为独立 HTML 页面。
-
-    Args:
-        dynamics: 带分类标签的动态列表。
-        highlights: 本期重点摘要（可选）。
-
-    Returns:
-        完整的 HTML5 文档字符串，可保存为 ``.html`` 文件直接打开。
-    """
+    """将分类后的动态渲染为独立 HTML 页面。"""
     if not dynamics:
         logger.warning("无分类数据可供渲染")
         return ""
 
     entries = _build_html_entries(dynamics)
     date_now = datetime.now().strftime("%Y/%m")
+    title = issue_title.strip() or f"刺刺周报 — {date_now}"
 
     active_categories: list[dict[str, Any]] = []
     for cat_name in CATEGORY_ORDER:
@@ -142,26 +145,34 @@ def render(
             continue
 
         if cat_name == "成员动态":
-            subgroups = build_member_subgroups(items)
+            subgroups = build_member_subgroups(items, sort_and_group=group_by_topic)
             active_categories.append({
                 "name": cat_name,
                 "member_groups": subgroups,
+                "topic_groups": [],
                 "entries": [],
             })
         else:
             active_categories.append({
                 "name": cat_name,
+                "topic_groups": build_topic_groups(items, group_by_topic=group_by_topic),
                 "entries": items,
             })
 
+    if not active_categories:
+        logger.warning("所有动态均已剔除，无可渲染分类")
+        return ""
+
     logger.info(
-        "渲染 HTML 页面: 时间 %s, 有效分类 %d, highlights %d",
-        date_now, len(active_categories), len(highlights or []),
+        "渲染 HTML 页面: 标题 %s, 有效分类 %d, highlights %d",
+        title, len(active_categories), len(highlights or []),
     )
 
     template = _get_env().get_template("report.html.j2")
     return template.render(
         date_now=date_now,
+        issue_title=title,
+        reviewer=reviewer.strip(),
         categories=active_categories,
         highlights=highlights or [],
     )

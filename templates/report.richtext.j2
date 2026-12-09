@@ -1,4 +1,4 @@
-<h1 data-eva3-scoped="" data-pm-slice="0 0 []"><span data-eva3-scoped="">刺刺周报—{{date_now}} 第*期</span></h1>
+<h1 data-eva3-scoped="" data-pm-slice="0 0 []"><span data-eva3-scoped="">{{ issue_title }}</span></h1>
 
 <p data-eva3-scoped=""><span data-eva3-scoped="">刺刺们好，欢迎收看本期刺刺周报！</span></p>
 <p data-eva3-scoped=""><span data-eva3-scoped="">本期您将看到：</span></p>
@@ -15,29 +15,45 @@
 <h2 data-eva3-scoped="" style="text-align: center;"><strong data-eva3-scoped="">{{ cat.name }}</strong></h2>
 
 {% if cat.member_groups %}
-{# 成员动态：按成员分子组 #}
+{# 成员动态：按成员分子组（支持同日高频合集提示） #}
 {% for mg in cat.member_groups %}
 <h3 data-eva3-scoped="" style="text-align: center;"><span data-eva3-scoped="">{{ mg.member }}</span></h3>
 
-{% for item in mg.entries %}
+{% for dg in mg.day_groups %}
+{% if dg.label %}
+<p data-eva3-scoped="" style="text-align: center;"><strong data-eva3-scoped="">{{ dg.label }}</strong></p>
+{% endif %}
+{% for item in dg.entries %}
+{% if item.caption_html %}
+{{ item.caption_html }}
+{% endif %}
 {{ item.card_html }}
 {{ item.provenance_html }}
 {% if item.origin_card_html %}
 <p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
 {{ item.origin_card_html }}
 {% endif %}
+{% endfor %}
 {% endfor %}
 
 {% endfor %}
 {% else %}
-{# 普通分类：平铺展示 #}
-{% for item in cat.entries %}
+{# 普通分类：按事件主题聚合或平铺展示 #}
+{% for tg in cat.topic_groups %}
+{% if tg.topic %}
+<h3 data-eva3-scoped="" style="text-align: center;"><span data-eva3-scoped="">{{ tg.topic }}</span></h3>
+{% endif %}
+{% for item in tg.entries %}
+{% if item.caption_html %}
+{{ item.caption_html }}
+{% endif %}
 {{ item.card_html }}
 {{ item.provenance_html }}
 {% if item.origin_card_html %}
 <p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
 {{ item.origin_card_html }}
 {% endif %}
+{% endfor %}
 {% endfor %}
 {% endif %}
 
@@ -46,4 +62,4 @@
 {% endfor %}
 
 <p data-eva3-scoped=""><span data-eva3-scoped="">技术支持：Cloudwish</span></p>
-<p data-eva3-scoped=""><span data-eva3-scoped="">审核：</span></p>
+<p data-eva3-scoped=""><span data-eva3-scoped="">审核：{{ reviewer }}</span></p>

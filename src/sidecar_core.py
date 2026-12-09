@@ -14,6 +14,9 @@ from typing import Any
 
 DEFAULT_FIRST_LOOKBACK_DAYS = 7
 HISTORY_LIMIT = 50
+PUBLISHED_ID_LIMIT = 2000
+PUBLISHED_BVID_LIMIT = 1000
+HIGH_OVERLAP_THRESHOLD = 0.5
 CHINA_TZ = timezone(timedelta(hours=8))
 
 
@@ -40,6 +43,10 @@ class GeneratedFiles:
     html_path: Path
     richtext_path: Path
     json_path: Path
+    window_incomplete: bool = False
+    published_dynamic_ids: tuple[str, ...] = ()
+    published_bvids: tuple[str, ...] = ()
+    preflight_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -156,6 +163,132 @@ def load_history(history_path: Path) -> list[HistoryRecord]:
     return records
 
 
+def load_published_ids(state_path: Path) -> tuple[set[str], set[str], set[str]]:
+    """从 state.json 加载历史已发布动态 ID、视频 BV 号以及上一期动态 ID 集合。"""
+    if not state_path.exists():
+        return set(), set(), set()
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set(), set(), set()
+    if not isinstance(data, dict):
+        return set(), set(), set()
+
+    dyn_ids = {str(x) for x in data.get("published_dynamic_ids", []) if x}
+    bvids = {str(x) for x in data.get("published_bvids", []) if x}
+    last_ids = {str(x) for x in data.get("last_report_dynamic_ids", []) if x}
+    return dyn_ids, bvids, last_ids
+
+
+def compute_next_issue_title(history_path: Path, now: datetime) -> str:
+    """根据当月历史期数自动计算下一期周报标题（统一阿拉伯数字『第N期』）。"""
+    normalized = _normalize_datetime(now)
+    ym_prefix = normalized.strftime("%Y-%m")
+    ym_display = normalized.strftime("%Y/%m")
+    same_month_count = 0
+    for record in load_history(history_path):
+        if record.created_at.startswith(ym_prefix):
+            same_month_count += 1
+    return f"刺刺周报—{ym_display} 第{same_month_count + 1}期"
+
+
+def build_preflight_summary(
+    *,
+    total_scraped: int,
+    deduped_count: int,
+    overlap_ratio: float,
+    window_incomplete: bool,
+    window_warning: str,
+    total_included: int,
+    excluded_count: int,
+    video_count: int,
+    article_count: int,
+    scraped_video_count: int | None = None,
+    scraped_article_count: int | None = None,
+    window_since: str = "",
+    window_until: str = "",
+    actual_oldest: str = "",
+    actual_newest: str = "",
+    failed_count: int = 0,
+    error_samples: list[str] | None = None,
+) -> dict[str, Any]:
+    """生成发布前质量门禁报告（Preflight Check）。"""
+    scraped_v = video_count if scraped_video_count is None else scraped_video_count
+    scraped_a = article_count if scraped_article_count is None else scraped_article_count
+    high_overlap = overlap_ratio >= HIGH_OVERLAP_THRESHOLD
+
+    warnings: list[str] = []
+    if failed_count > 0:
+        sample_hint = f"（示例错误：{error_samples[0]}）" if error_samples else ""
+        warnings.append(
+            f"有 {failed_count} 条动态调用模型失败并回退至「其它」{sample_hint}，请检查 API 稳定性或手动改类。"
+        )
+    if window_incomplete:
+        warnings.append(window_warning or "采集未覆盖完整时间窗口，可能存在漏报。")
+    if high_overlap:
+        warnings.append(
+            f"与上一期动态重合度高达 {overlap_ratio * 100:.0f}%，请确认开始时间设置是否重复。"
+        )
+    if deduped_count > 0:
+        warnings.append(f"已自动过滤 {deduped_count} 条历史已发布动态，避免跨期重复。")
+    if scraped_v > video_count:
+        warnings.append(
+            f"本期采集到 {scraped_v} 条视频，当前拟收录 {video_count} 条（有 {scraped_v - video_count} 条被去重或标剔除，请核验）。"
+        )
+    if scraped_a > article_count:
+        warnings.append(
+            f"本期采集到 {scraped_a} 篇专栏，当前拟收录 {article_count} 篇（有 {scraped_a - article_count} 篇被去重或标剔除，请核验）。"
+        )
+    if excluded_count > 0:
+        warnings.append(f"模型建议剔除 {excluded_count} 条无关/过期/重复动态，可在审校面板复核。")
+    if total_included == 0:
+        warnings.append("过滤后无可发布条目，请在审校面板检查剔除项。")
+
+    return {
+        "total_scraped": total_scraped,
+        "deduped_count": deduped_count,
+        "overlap_ratio": round(overlap_ratio, 3),
+        "high_overlap": high_overlap,
+        "window_incomplete": window_incomplete,
+        "window_since": window_since,
+        "window_until": window_until,
+        "actual_oldest": actual_oldest,
+        "actual_newest": actual_newest,
+        "total_included": total_included,
+        "excluded_count": excluded_count,
+        "scraped_video_count": scraped_v,
+        "video_count": video_count,
+        "scraped_article_count": scraped_a,
+        "article_count": article_count,
+        "failed_count": failed_count,
+        "error_samples": list(error_samples or []),
+        "warnings": warnings,
+    }
+
+
+def _load_state_dict(state_path: Path) -> dict[str, Any]:
+    if not state_path.exists():
+        return {}
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _merge_recent_ids(existing: list[str], incoming: Iterable[str], limit: int) -> list[str]:
+    seen: set[str] = set()
+    merged: list[str] = []
+    for item in list(incoming) + list(existing):
+        val = str(item or "").strip()
+        if val and val not in seen:
+            seen.add(val)
+            merged.append(val)
+            if len(merged) >= limit:
+                break
+    return merged
+
+
 async def generate_with_state(
     context: GenerationContext,
     pipeline: Pipeline,
@@ -205,11 +338,35 @@ async def generate_with_state(
         json_path=files.json_path,
     )
     _prepend_history(context.history_path, record)
-    _write_json_atomic(
-        context.state_path,
-        {"last_success_generated_at": _iso(job_started_at)},
-    )
-    write_config_dynamic_start(context.config_path, job_started_at)
+
+    state_data = _load_state_dict(context.state_path)
+    if files.published_dynamic_ids:
+        state_data["published_dynamic_ids"] = _merge_recent_ids(
+            list(state_data.get("published_dynamic_ids", [])),
+            files.published_dynamic_ids,
+            PUBLISHED_ID_LIMIT,
+        )
+        state_data["last_report_dynamic_ids"] = list(files.published_dynamic_ids)
+    if files.published_bvids:
+        state_data["published_bvids"] = _merge_recent_ids(
+            list(state_data.get("published_bvids", [])),
+            files.published_bvids,
+            PUBLISHED_BVID_LIMIT,
+        )
+
+    if files.window_incomplete:
+        emitter({
+            "type": "progress",
+            "phase": "preflight",
+            "message": "警告：本次采集未覆盖完整时间窗口，已保留原开始时间以便重试补采。",
+        })
+        if state_data:
+            _write_json_atomic(context.state_path, state_data)
+    else:
+        state_data["last_success_generated_at"] = _iso(job_started_at)
+        _write_json_atomic(context.state_path, state_data)
+        write_config_dynamic_start(context.config_path, job_started_at)
+
     return record
 
 

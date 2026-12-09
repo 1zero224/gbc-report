@@ -26,6 +26,7 @@ from src.parser import (
     FeedItem,
     ParsedDynamic,
     is_pinned,
+    is_weekly_report_dynamic,
     parse_item,
 )
 
@@ -38,8 +39,9 @@ logger = logging.getLogger(__name__)
 _API_PATH_FRAGMENT = "api.bilibili.com/x/polymer/web-dynamic/v1/feed/space"
 _PAGE_URL_TEMPLATE = "https://space.bilibili.com/{host_uid}/dynamic"
 _INITIAL_TIMEOUT = 30  # 等待首次 API 响应的超时（秒）
-_SCROLL_TIMEOUT = 8    # 等待新响应的超时（秒）
-_MAX_SCROLLS = 80       # 安全上限
+_SCROLL_TIMEOUT = 12   # 等待新响应的超时（秒）
+_MAX_STALE = 5         # 连续无新响应的容忍次数
+_MAX_SCROLLS = 120     # 安全上限
 _PROFILE_DIR_NAME = ".tmp_chrome_profile"
 
 
@@ -96,6 +98,9 @@ class Scraper:
         self._responses: list[dict[str, Any]] = []
         self._pages_fetched: int = 0
         self._cards_collected: int = 0
+        self.last_fetch_incomplete: bool = False
+        self.last_fetch_warning: str = ""
+        self.last_fetch_stats: dict[str, Any] = {}
 
     # ---- context manager ------------------------------------------------
 
@@ -158,6 +163,9 @@ class Scraper:
         cutoff_ts = resolve_cutoff_timestamp(self._cfg)
         self._responses.clear()
         self._pages_fetched = 0
+        self.last_fetch_incomplete = False
+        self.last_fetch_warning = ""
+        self.last_fetch_stats = {}
 
         logger.info(
             "开始采集: uid=%s, lookback_days=%d, cutoff_ts=%d",
@@ -221,16 +229,30 @@ class Scraper:
                 new_items = _count_items_in_last(self._responses)
                 logger.debug("新响应: %d items", new_items)
 
-            # 终止条件 3：连续 3 次无新数据
-            if stale_count >= 3:
+            # 终止条件 3：连续多次无新数据
+            if stale_count >= _MAX_STALE:
                 logger.info("连续 %d 次无新响应，停止滚动", stale_count)
                 break
 
-        # ---- 去重并解析 ----
+        # ---- 完整性校验 ----
         all_items = _collect_all_items(self._responses)
+        oldest_ts = _oldest_timestamp(all_items)
+        has_more = _last_has_more(self._responses)
+        if oldest_ts > 0 and oldest_ts >= cutoff_ts and has_more:
+            self.last_fetch_incomplete = True
+            oldest_str = time.strftime("%Y-%m-%d %H:%M", time.localtime(oldest_ts))
+            cutoff_str = time.strftime("%Y-%m-%d %H:%M", time.localtime(cutoff_ts))
+            self.last_fetch_warning = (
+                f"采集未覆盖完整时间窗口：最旧仅抓到 {oldest_str}，"
+                f"未到达目标起点 {cutoff_str}（API 仍有更多数据，可能触发限流或加载超时）。"
+            )
+            logger.warning(self.last_fetch_warning)
+
+        # ---- 去重并解析 ----
         seen: set[str] = set()
         parsed: list[ParsedDynamic] = []
         skipped_by_time = 0
+        skipped_self_reports = 0
 
         for item_data in all_items:
             id_str = item_data.get("id_str", "")
@@ -248,16 +270,33 @@ class Scraper:
                 if is_pinned(item):
                     logger.debug("跳过置顶动态: %s", item.id_str)
                     continue
-                parsed.append(parse_item(item))
+                dyn = parse_item(item)
+                if is_weekly_report_dynamic(dyn):
+                    skipped_self_reports += 1
+                    logger.debug("跳过周报自身动态: %s", item.id_str)
+                    continue
+                parsed.append(dyn)
             except Exception as exc:
                 logger.warning("item %s 解析失败: %s", id_str, exc)
 
         self._cards_collected = len(parsed)
+        self.last_fetch_stats = {
+            "pages": len(self._responses),
+            "parsed": self._cards_collected,
+            "skipped_by_time": skipped_by_time,
+            "skipped_self_reports": skipped_self_reports,
+            "oldest_ts": oldest_ts,
+            "cutoff_ts": cutoff_ts,
+            "has_more": has_more,
+            "incomplete": self.last_fetch_incomplete,
+        }
         logger.info(
-            "采集完成: pages=%d, parsed=%d, skipped_by_time=%d",
+            "采集完成: pages=%d, parsed=%d, skipped_by_time=%d, skipped_self=%d, incomplete=%s",
             len(self._responses),
             self._cards_collected,
             skipped_by_time,
+            skipped_self_reports,
+            self.last_fetch_incomplete,
         )
         return parsed
 

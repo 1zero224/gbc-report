@@ -55,9 +55,21 @@ class Renderer:
         self,
         dynamics: list[ClassifiedDynamic],
         highlights: list[str] | None = None,
+        *,
+        issue_title: str = "",
+        reviewer: str = "",
+        show_item_summary: bool = False,
+        group_by_topic: bool = False,
     ) -> str:
         """渲染 Markdown 周报。"""
-        return markdown.render(dynamics, highlights)
+        return markdown.render(
+            dynamics,
+            highlights,
+            issue_title=issue_title,
+            reviewer=reviewer,
+            show_item_summary=show_item_summary,
+            group_by_topic=group_by_topic,
+        )
 
     # -- HTML 页面 ----------------------------------------------------------
 
@@ -65,9 +77,19 @@ class Renderer:
         self,
         dynamics: list[ClassifiedDynamic],
         highlights: list[str] | None = None,
+        *,
+        issue_title: str = "",
+        reviewer: str = "",
+        group_by_topic: bool = False,
     ) -> str:
         """渲染独立 HTML 页面，可直接在浏览器中打开。"""
-        return html_render.render(dynamics, highlights)
+        return html_render.render(
+            dynamics,
+            highlights,
+            issue_title=issue_title,
+            reviewer=reviewer,
+            group_by_topic=group_by_topic,
+        )
 
     # -- Richtext ----------------------------------------------------------
 
@@ -75,9 +97,21 @@ class Renderer:
         self,
         dynamics: list[ClassifiedDynamic],
         highlights: list[str] | None = None,
+        *,
+        issue_title: str = "",
+        reviewer: str = "",
+        show_item_summary: bool = False,
+        group_by_topic: bool = False,
     ) -> str:
         """渲染剪贴板兼容富文本。"""
-        return richtext.render(dynamics, highlights)
+        return richtext.render(
+            dynamics,
+            highlights,
+            issue_title=issue_title,
+            reviewer=reviewer,
+            show_item_summary=show_item_summary,
+            group_by_topic=group_by_topic,
+        )
 
 
 # ---- CLI -----------------------------------------------------------------

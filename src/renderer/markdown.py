@@ -17,6 +17,7 @@ from src.renderer._common import (
     CATEGORY_ORDER,
     build_entries,
     build_member_subgroups,
+    build_topic_groups,
     find_template_dir,
 )
 
@@ -49,22 +50,20 @@ def _get_env() -> Environment:
 def render(
     dynamics: list[ClassifiedDynamic],
     highlights: list[str] | None = None,
+    *,
+    issue_title: str = "",
+    reviewer: str = "",
+    show_item_summary: bool = False,
+    group_by_topic: bool = False,
 ) -> str:
-    """将分类后的动态渲染为 Markdown 周报。
-
-    Args:
-        dynamics: 带分类标签的动态列表。
-        highlights: 本期重点摘要（可选）。
-
-    Returns:
-        Markdown 格式的周报字符串。
-    """
+    """将分类后的动态渲染为 Markdown 周报。"""
     if not dynamics:
         logger.warning("无分类数据可供渲染")
         return ""
 
     entries = build_entries(dynamics)
     date_now = datetime.now().strftime("%Y/%m")
+    title = issue_title.strip() or f"刺刺周报—{date_now} 第*期"
 
     active_categories: list[dict[str, Any]] = []
     for cat_name in CATEGORY_ORDER:
@@ -73,26 +72,36 @@ def render(
             continue
 
         if cat_name == "成员动态":
-            subgroups = build_member_subgroups(items)
+            subgroups = build_member_subgroups(items, sort_and_group=group_by_topic)
             active_categories.append({
                 "name": cat_name,
                 "member_groups": subgroups,
-                "entries": [],  # 占位
+                "topic_groups": [],
+                "entries": [],
             })
         else:
+            topic_groups = build_topic_groups(items, group_by_topic=group_by_topic)
             active_categories.append({
                 "name": cat_name,
+                "topic_groups": topic_groups,
                 "entries": items,
             })
 
+    if not active_categories:
+        logger.warning("所有动态均已剔除，无可渲染分类")
+        return ""
+
     logger.info(
-        "渲染 Markdown: 时间 %s, 有效分类 %d, highlights %d",
-        date_now, len(active_categories), len(highlights or []),
+        "渲染 Markdown: 标题 %s, 有效分类 %d, highlights %d",
+        title, len(active_categories), len(highlights or []),
     )
 
     template = _get_env().get_template("report.md.j2")
     return template.render(
         date_now=date_now,
+        issue_title=title,
+        reviewer=reviewer.strip(),
+        show_item_summary=show_item_summary,
         categories=active_categories,
         highlights=highlights or [],
     )

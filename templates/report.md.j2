@@ -1,4 +1,4 @@
-# 刺刺周报—{{date_now}} 第*期
+# {{ issue_title }}
 
 刺刺们好，欢迎收看本期刺刺周报！
 
@@ -19,25 +19,39 @@
 {% for mg in cat.member_groups %}
 ## {{ mg.member }}
 
-{% for item in mg.entries %}
-[{{ item.text }}]({{ item.url }})
+{% for dg in mg.day_groups %}
+{% if dg.label %}
+### {{ dg.label }}
+
+{% endif %}
+{% for item in dg.entries %}
+{% if show_item_summary and item.needs_caption and item.summary %}> {{ item.summary }}
+{% endif %}[{{ item.text }}]({{ item.url }})
 {% for match in item.provenance_matches %}
   - 来源推文：[@{{ match.author.screen_name }} {{ match.tweet_id }}]({{ match.tweet_url }}){% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}
 {% endfor %}
 {% if item.origin_url %}
   - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
 {% endif %}
+{% endfor %}
 {% endfor %}
 {% endfor %}
 {% else %}
-{% for item in cat.entries %}
-[{{ item.text }}]({{ item.url }})
+{% for tg in cat.topic_groups %}
+{% if tg.topic %}
+## {{ tg.topic }}
+
+{% endif %}
+{% for item in tg.entries %}
+{% if show_item_summary and item.needs_caption and item.summary %}> {{ item.summary }}
+{% endif %}[{{ item.text }}]({{ item.url }})
 {% for match in item.provenance_matches %}
   - 来源推文：[@{{ match.author.screen_name }} {{ match.tweet_id }}]({{ match.tweet_url }}){% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}
 {% endfor %}
 {% if item.origin_url %}
   - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
 {% endif %}
+{% endfor %}
 {% endfor %}
 {% endif %}
 
@@ -46,4 +60,4 @@
 {% endfor %}
 
 技术支持：Cloudwish
-审核：
+审核：{{ reviewer }}
