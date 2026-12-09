@@ -20,7 +20,7 @@ export const DEFAULT_FORM: ConfigForm = {
   api_key: "",
   model: "gemini-4-hydrogen",
   gemini_thinking_level: "",
-  max_concurrency: 5,
+  max_concurrency: 1,
   request_timeout: 60.0,
   enable_batch_calibration: true,
   jev_enabled: true,

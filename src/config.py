@@ -157,7 +157,7 @@ class ClassifierConfig:
     gemini_thinking_level: str = ""
     """Gemini 原生模式的思考档位（minimal/low/medium/high/xhigh），留空则不下发。"""
 
-    max_concurrency: int = 5
+    max_concurrency: int = 1
     """并发请求上限。"""
 
     max_retries: int = 3

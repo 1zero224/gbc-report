@@ -24,7 +24,7 @@ classifier:
   api_base_url: "https://generativelanguage.googleapis.com"
   api_key: ""
   model: "gemini-4-hydrogen"
-  max_concurrency: 5
+  max_concurrency: 1
   request_timeout: 60.0
 "#;
 
