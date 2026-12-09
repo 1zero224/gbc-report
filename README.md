@@ -30,10 +30,26 @@ scraper:
   # cookie 可选，不填则自动从 Chrome 获取
 
 classifier:
+  api_mode: oai                    # oai=OpenAI 兼容接口；gemini=Gemini 原生 generateContent
   api_base_url: https://token-plan-cn.xiaomimimo.com/v1
   api_key: your_api_key_here      # LLM API 密钥
   model: mimo-v2.5                # 模型名称
 ```
+
+使用 Gemini 原生接口时：
+
+```yaml
+classifier:
+  api_mode: gemini
+  api_base_url: https://generativelanguage.googleapis.com  # 官方地址；中转站填其根地址
+  api_key: your_gemini_api_key
+  model: gemini-2.0-flash
+  # gemini_thinking_level: high   # 可选：minimal/low/medium/high/xhigh
+```
+
+- 官方地址自动使用 `x-goog-api-key`，中转站使用 `Authorization: Bearer`
+- 图片会下载并转为 `inline_data` 内联上传（单张上限 10 MB）
+- 中转站拒绝 `thinkingConfig` 时自动去掉该字段重试一次
 
 ### 运行
 
@@ -49,6 +65,7 @@ python -m src.main --uid 524439141
 | `--days` | 回溯天数，默认 7 |
 | `--api-key` | LLM API 密钥（也可设环境变量 `LLM_API_KEY`） |
 | `--model` | 模型名，默认 `mimo-v2.5` |
+| `--api-mode` | API 模式：`oai`（默认）或 `gemini` |
 | `--cookie` | B 站 Cookie，不填则自动从 Chrome 获取 |
 | `-v` | 开启 DEBUG 日志 |
 | `--no-clipboard` | 跳过剪贴板写入 |
@@ -95,7 +112,7 @@ python scripts/paste_richtext.py reports/20260603/gbc_report_20260603.richtext
 | 本周日程 | 活动预告、直播时间、节目播出通知等有时效性的日程内容 |
 | 刺团情报 | 无刺有刺乐队的音乐活动、新曲/MV 发布、演出报道、幕后花絮 |
 | 动画情报 | 动画制作进度、播出信息、漫画连载、设定资料、圣地巡礼 |
-| 周边情报 | 商品预售、发售、购买方式、价格、缺补货信息 |
+| 周边情报 | 商品、BD、特典、预售、发售、购买方式、价格、缺补货信息，以及 Wendy's 等官方品牌联动 |
 | 成员动态 | 成员个人日常，按成员分组：综合 / 理名 / 夕莉 / 朱李 / 美怜 / 凪都 |
 | 其它 | 以上均不匹配 |
 
@@ -109,6 +126,7 @@ gbc-report/
 │   ├── main.py                 # 主入口（CLI + 全流程编排）
 │   ├── config.py               # 配置管理（YAML + 环境变量 + CLI）
 │   ├── scraper.py              # B 站动态采集（patchright）
+│   ├── manifest.py             # gbc_bot 烤推背景来源清单客户端
 │   ├── cookie_fetcher.py       # Chrome Cookie 自动获取
 │   ├── parser.py               # API 响应解析（Pydantic）
 │   ├── classifier.py           # 大模型分类（OpenAI 兼容接口）

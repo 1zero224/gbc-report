@@ -178,6 +178,10 @@ class TextDynamic(BaseModel):
     """发布者。"""
     origin: Optional[ParsedDynamic] = None
     """转发来源（仅 type=1 时有值），递归解析。"""
+    external_url: str = ""
+    """非 B 站来源链接。"""
+    provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
+    """经 manifest 关联的外部推文证据。"""
 
 
 class PostDynamic(BaseModel):
@@ -204,6 +208,10 @@ class PostDynamic(BaseModel):
     """视频时长（秒，仅视频）。"""
     user: User = Field(default_factory=User)
     """发布者。"""
+    external_url: str = ""
+    """非 B 站来源链接。"""
+    provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
+    """经 manifest 关联的外部推文证据。"""
 
 
 # 前向引用延迟求值

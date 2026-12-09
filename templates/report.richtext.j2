@@ -21,6 +21,7 @@
 
 {% for item in mg.entries %}
 {{ item.card_html }}
+{{ item.provenance_html }}
 {% if item.origin_card_html %}
 <p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
 {{ item.origin_card_html }}
@@ -32,6 +33,7 @@
 {# 普通分类：平铺展示 #}
 {% for item in cat.entries %}
 {{ item.card_html }}
+{{ item.provenance_html }}
 {% if item.origin_card_html %}
 <p data-eva3-scoped=""><span data-eva3-scoped="">原动态：</span></p>
 {{ item.origin_card_html }}

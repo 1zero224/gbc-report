@@ -103,6 +103,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="LLM 模型名称（默认 mimo-v2.5）",
     )
     classifier.add_argument(
+        "--api-mode",
+        default="",
+        help="API 模式：oai（OpenAI 兼容接口）或 gemini（Gemini 原生 generateContent）",
+    )
+    classifier.add_argument(
         "--max-concurrency",
         type=int,
         default=0,
@@ -205,6 +210,7 @@ async def async_main(args: argparse.Namespace) -> None:
     classifier_config = yaml_classifier.apply_cli_overrides(
         api_key=args.api_key,
         model=args.model,
+        api_mode=args.api_mode,
         max_concurrency=args.max_concurrency,
     )
 
@@ -213,7 +219,8 @@ async def async_main(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     logger.info(
-        "Phase 2/3 大模型分类: model=%s, concurrency=%d",
+        "Phase 2/3 大模型分类: mode=%s, model=%s, concurrency=%d",
+        classifier_config.api_mode,
         classifier_config.model,
         classifier_config.max_concurrency,
     )

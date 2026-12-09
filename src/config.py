@@ -91,6 +91,12 @@ class ScraperConfig:
     max_retries: int = 3
     """浏览器导航重试次数（暂未使用）。"""
 
+    manifest_api_url: str = ""
+    """gbc_bot 只读 manifest API 地址；为空时使用 B 站采集。"""
+
+    manifest_api_token: str = ""
+    """gbc_bot manifest API Bearer token。"""
+
     # ---- 工厂方法 ---------------------------------------------------------
 
     @classmethod
@@ -130,6 +136,8 @@ class ScraperConfig:
             min_delay=min_delay if min_delay is not None else self.min_delay,
             max_delay=max_delay if max_delay is not None else self.max_delay,
             max_retries=self.max_retries,
+            manifest_api_url=self.manifest_api_url,
+            manifest_api_token=self.manifest_api_token,
         )
 
 
@@ -142,14 +150,20 @@ class ScraperConfig:
 class ClassifierConfig:
     """大模型分类器配置。"""
 
+    api_mode: str = "oai"
+    """API 调用模式：``oai``=OpenAI 兼容接口；``gemini``=Gemini 原生 generateContent。"""
+
     api_base_url: str = "https://api.xiaomimimo.com/v1"
-    """LLM API 基础地址（OpenAI 兼容接口）。"""
+    """LLM API 基础地址（OpenAI 兼容接口或 Gemini API 根地址）。"""
 
     api_key: str = ""
     """API 密钥。"""
 
     model: str = "mimo-v2.5"
     """模型名称。"""
+
+    gemini_thinking_level: str = ""
+    """Gemini 原生模式的思考档位（minimal/low/medium/high/xhigh），留空则不下发。"""
 
     max_concurrency: int = 5
     """并发请求上限。"""
@@ -185,13 +199,16 @@ class ClassifierConfig:
         self,
         api_key: str = "",
         model: str = "",
+        api_mode: str = "",
         max_concurrency: int = 0,
     ) -> "ClassifierConfig":
         """在已有配置基础上应用命令行参数覆写。"""
         return ClassifierConfig(
+            api_mode=api_mode or self.api_mode,
             api_base_url=self.api_base_url,
             api_key=api_key or self.api_key,
             model=model or self.model,
+            gemini_thinking_level=self.gemini_thinking_level,
             max_concurrency=max_concurrency or self.max_concurrency,
             max_retries=self.max_retries,
             max_completion_tokens=self.max_completion_tokens,

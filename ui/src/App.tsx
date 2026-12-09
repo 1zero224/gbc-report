@@ -31,6 +31,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { WindowFrame } from "@/components/window-frame";
@@ -500,6 +501,12 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
           <FormField label="Model">
             <Input value={form.model} onChange={(event) => updateField("model", event.target.value)} spellCheck={false} />
           </FormField>
+          <FormField className="col-span-2" label="API 模式">
+            <Select value={form.api_mode} onChange={(event) => updateField("api_mode", event.target.value)}>
+              <option value="oai">oai — OpenAI 兼容接口</option>
+              <option value="gemini">gemini — Gemini 原生 generateContent</option>
+            </Select>
+          </FormField>
           <FormField className="col-span-2" label="API Base">
             <Input value={form.api_base_url} onChange={(event) => updateField("api_base_url", event.target.value)} spellCheck={false} />
           </FormField>
@@ -511,6 +518,12 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
               value={form.dynamic_start_at}
               onChange={(value) => updateField("dynamic_start_at", value)}
             />
+          </FormField>
+          <FormField className="col-span-2" label="gbc_bot Manifest API（可选）">
+            <Input value={form.manifest_api_url} onChange={(event) => updateField("manifest_api_url", event.target.value)} placeholder="https://example.com/manifest" spellCheck={false} />
+          </FormField>
+          <FormField className="col-span-2" label="Manifest Token">
+            <Input type="password" value={form.manifest_api_token} onChange={(event) => updateField("manifest_api_token", event.target.value)} spellCheck={false} />
           </FormField>
         </div>
 
@@ -535,6 +548,16 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
                 <NumberField label="请求超时" value={form.request_timeout} min={10} step={5} onChange={(value) => updateField("request_timeout", value)} />
                 <NumberField label="最小延迟" value={form.min_delay} min={0} step={0.5} onChange={(value) => updateField("min_delay", value)} />
                 <NumberField label="最大延迟" value={form.max_delay} min={0} step={0.5} onChange={(value) => updateField("max_delay", value)} />
+                <FormField className="col-span-2" label="Gemini 思考档位（可选）">
+                  <Select value={form.gemini_thinking_level} onChange={(event) => updateField("gemini_thinking_level", event.target.value)}>
+                    <option value="">不指定</option>
+                    <option value="minimal">minimal</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                  </Select>
+                </FormField>
               </div>
             </div>
           </div>

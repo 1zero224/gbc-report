@@ -22,6 +22,8 @@ gbc-report.exe 所在目录
 - chrome_profile：采集使用的 Chrome profile
 - reports：Markdown、HTML、富文本和 JSON 报告
 
+如果配置了 `scraper.manifest_api_url` 和 `scraper.manifest_api_token`，程序会从 gbc_bot 的只读 Manifest API 读取本期手动烤推群中已收到烤推 BOT 回图的推文，作为背景资料。来源按手动群烤制命令及其回图记录关联，不从自动烤推工作流推断；原推照片只用于插件原有的补发流程。烤推来源只用于辅助理解 B 站动态，不会自动绑定到某条 B 站动态，也不会用于图像匹配。
+
 说明：
 - 程序不会内置或自动下载浏览器。
 - 删除 state.json 后，下次生成会按首次运行回溯 7 天。

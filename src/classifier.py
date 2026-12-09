@@ -7,11 +7,15 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import json_repair
 import logging
+import mimetypes
 import time
 from typing import Any, Literal, Union
 
+import aiohttp
 from openai import AsyncOpenAI, APIError, RateLimitError
 from pydantic import BaseModel, Field, ValidationError
 
@@ -19,6 +23,68 @@ from src.config import ClassifierConfig
 from src.parser import ParsedDynamic, PostDynamic, TextDynamic
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Gemini 原生模式常量与异常
+# ---------------------------------------------------------------------------
+
+_MAX_INLINE_IMAGE_BYTES = 10 * 1024 * 1024
+"""单张内联图片上限（10 MB），超出则跳过该图片。"""
+
+_GEMINI_SAFETY_SETTINGS: list[dict[str, str]] = [
+    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
+    {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"},
+]
+
+
+class GeminiAPIError(RuntimeError):
+    """Gemini 原生接口返回错误。"""
+
+    def __init__(self, message: str, status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class GeminiRateLimitError(GeminiAPIError):
+    """Gemini 原生接口返回 429。"""
+
+
+def _normalize_api_mode(value: str) -> str:
+    """归一化 API 模式，兼容 gbc_bot 的别名写法。"""
+    mode = (value or "").strip().lower()
+    if mode in {"gemini", "gemini-proxy", "google", "google-genai"}:
+        return "gemini"
+    if mode in {"", "oai", "openai", "gpt", "deepseek"}:
+        return "oai"
+    logger.warning("未知 api_mode: %r，回退为 oai", value)
+    return "oai"
+
+
+def _is_aistudio_base(api_base: str) -> bool:
+    """判断是否为 Google AI Studio / Gemini API 官方地址。"""
+    value = (api_base or "").strip().lower()
+    return "generativelanguage.googleapis.com" in value or "aistudio" in value
+
+
+def _normalize_gemini_base(api_base: str) -> str:
+    """去掉 base 末尾的版本路径，返回 Gemini API 根地址。"""
+    value = (api_base or "").strip().rstrip("/")
+    for suffix in ("/v1beta/openai", "/v1/openai", "/v1beta", "/v1"):
+        if value.lower().endswith(suffix):
+            return value[: -len(suffix)]
+    return value
+
+
+def _should_inline_gemini_instructions(api_base: str) -> bool:
+    """中转站可能忽略 systemInstruction，此时把系统指令内联进用户文本。"""
+    value = (api_base or "").strip().lower()
+    if "generativelanguage.googleapis.com" in value or "aistudio" in value:
+        return False
+    if "127.0.0.1" in value or "localhost" in value:
+        return False
+    return True
 
 # ---------------------------------------------------------------------------
 # 分类枚举与结构化输出模型
@@ -96,8 +162,8 @@ _SYSTEM_PROMPT: str = """\
 
 3. **动画情报** — 动画制作进度、播出信息、漫画连载、设定资料、圣地巡礼。
 
-4. **周边情报** — **仅限**涉及预售、发售、购买方式、价格、缺货/补货的商品销售信息。
-   ° 仅展示外观/开箱/收藏而无购买信息 → 归入"其它"或"成员动态"。
+4. **周边情报** — 仅限商品/BD/特典的发售、预售、价格、购买方式、库存信息，以及 GBC 官方品牌合作、联名活动（例如 Wendy's 联动）。
+   ° 品牌联动即使重点是活动体验或宣传，也归入此类，不因没有单独商品价格而改分。
 
 5. **成员动态** — 成员（理名、夕莉、朱李、美怜、凪都）个人日常：自拍、食物、爱好、感言、粉丝互动。
 
@@ -105,12 +171,18 @@ _SYSTEM_PROMPT: str = """\
 
 ## 判断顺序
 
-1. 涉及商品购买/价格/缺货 → 周边情报
+1. GBC 商品、特典、官方品牌合作/联名活动 → 周边情报
 2. 明确近期活动时间/日程 → 本周日程
 3. 成员个人日常（非乐队活动）→ 成员动态
 4. 乐队官方活动/作品/演出 → 刺团情报
 5. 动画/漫画相关 → 动画情报
 6. 以上均不匹配 → 其它
+
+## 转发关系
+
+如果输入中出现“已关联的外部推文来源”，必须区分源推文作者、转推者和当前 B 站动态作者；不要把转推者误写成源推文作者。图片只作为内容证据，不用于猜测作者身份。
+
+如果输入中出现“本期手动烤推群来源清单”，它代表同一时间范围内手动烤推群收到烤推 BOT 回图的推文，只作为 GBC 事件、作者和转发关系的背景资料。它不表示清单中的任意推文一定对应当前 B 站动态；只有当前动态文字本身明确支持时，才可在当前动态总结中引用具体来源。不得把背景清单的作者写成当前 B 站动态发布者。
 
 ## 成员判断规则（仅 label=成员动态 时必填）
 
@@ -124,7 +196,7 @@ _SYSTEM_PROMPT: str = """\
 
 ## 输出格式
 仅输出合法JSON，不含其他文本：
-{"label": "<分类名称>", "reasoning": "<理由，≤30字>", "member": ""}
+{"label": "<分类名称>", "reasoning": "<理由，≤30字>", "summary": "<结合动态正文和已关联来源的一句话总结>", "member": ""}
 
 - 仅 label=成员动态 时填写 member 字段（理名/夕莉/朱李/美怜/凪都/综合）
 - 其他分类 member 填空字符串
@@ -180,10 +252,46 @@ def _format_ts(ts: int) -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
 
 
-def _dynamic_to_text(dynamic: ParsedDynamic) -> str:
+def _format_roast_sources(roast_sources: list[dict[str, Any]] | None) -> str:
+    if not roast_sources:
+        return ""
+    lines = ["--- 本期手动烤推群来源清单（仅作背景，不与当前 B 站动态绑定）---"]
+    sources = roast_sources[:80]
+    for item in sources:
+        author = item.get("author", {}) if isinstance(item.get("author"), dict) else {}
+        reposter = item.get("reposter", {}) if isinstance(item.get("reposter"), dict) else {}
+        tweet_id = str(item.get("tweet_id", "") or "")
+        text = " ".join(str(item.get("text", "") or "").split())[:160]
+        lines.append(
+            f"推文ID：{tweet_id}；源作者：@{author.get('screen_name', '')}；"
+            f"转推者：@{reposter.get('screen_name', '')}；关系：{item.get('relation', '')}\n"
+            f"正文：{text}"
+        )
+    if len(roast_sources) > len(sources):
+        lines.append(f"另有 {len(roast_sources) - len(sources)} 条来源未展开。")
+    return "\n".join(lines)
+
+
+def _dynamic_to_text(dynamic: ParsedDynamic, roast_context: str = "") -> str:
     """将已解析动态序列化为 LLM 可读的文本摘要。"""
     parts: list[str] = []
     ts_str = _format_ts(dynamic.timestamp)
+
+    if dynamic.provenance_matches:
+        parts.append("--- 已关联的外部推文来源（仅作证据，不替代当前动态）---")
+        for match in dynamic.provenance_matches[:3]:
+            author = match.get("author", {}) if isinstance(match, dict) else {}
+            reposter = match.get("reposter", {}) if isinstance(match, dict) else {}
+            parts.append(
+                f"来源推文ID：{match.get('tweet_id', '')}\n"
+                f"来源作者：{author.get('screen_name', '')}\n"
+                f"转推者：{reposter.get('screen_name', '')}\n"
+                f"来源关系：{match.get('relation', '')}\n"
+                f"来源正文：{match.get('text', '')}"
+            )
+
+    if roast_context:
+        parts.append(roast_context)
 
     if isinstance(dynamic, TextDynamic):
         parts.append(f"动态类型：{'转发动态' if dynamic.dynamic_type == 1 else '图文动态'}")
@@ -248,9 +356,13 @@ def _extract_image_urls(dynamic: ParsedDynamic, max_images: int) -> list[str]:
     return urls[:max_images]
 
 
-def _build_user_content(dynamic: ParsedDynamic, max_images: int) -> list[dict[str, Any]]:
+def _build_user_content(
+    dynamic: ParsedDynamic,
+    max_images: int,
+    roast_context: str = "",
+) -> list[dict[str, Any]]:
     """构建发送给 LLM 的 user message content 数组。"""
-    text = _dynamic_to_text(dynamic)
+    text = _dynamic_to_text(dynamic, roast_context)
     content: list[dict[str, Any]] = [{"type": "text", "text": text}]
 
     for url in _extract_image_urls(dynamic, max_images):
@@ -282,6 +394,7 @@ class Classifier:
 
     def __init__(self, config: ClassifierConfig) -> None:
         self._cfg = config
+        self._api_mode = _normalize_api_mode(config.api_mode)
         self._semaphore = asyncio.Semaphore(config.max_concurrency)
         self._client = AsyncOpenAI(
             base_url=config.api_base_url,
@@ -298,7 +411,11 @@ class Classifier:
 
     # ---- public API -----------------------------------------------------
 
-    async def classify(self, dynamics: list[ParsedDynamic]) -> ClassificationReport:
+    async def classify(
+        self,
+        dynamics: list[ParsedDynamic],
+        roast_sources: list[dict[str, Any]] | None = None,
+    ) -> ClassificationReport:
         """对动态列表执行批量分类，并生成重点摘要。
 
         Args:
@@ -310,24 +427,25 @@ class Classifier:
         if not dynamics:
             return ClassificationReport()
 
+        roast_context = _format_roast_sources(roast_sources)
+
         logger.info("开始分类: 共 %d 条动态, 并发上限 %d",
                      len(dynamics), self._cfg.max_concurrency)
 
         self._total = len(dynamics)
         self._completed = 0
 
-        tasks = [self._classify_one(d) for d in dynamics]
+        tasks = [self._classify_one(d, roast_context) for d in dynamics]
         results = await asyncio.gather(*tasks)
 
         classified = [r for r in results if r is not None]
         failed = len(dynamics) - len(classified)
 
-        # 用原文摘要替代 LLM 内容总结
         src_texts: list[str] = []
         for c in classified:
-            text = _extract_dynamic_text(c.source)[:50]
-            c.summary = text
-            src_texts.append(text)
+            if not c.summary:
+                c.summary = _extract_dynamic_text(c.source)[:200]
+            src_texts.append(_dynamic_to_text(c.source)[:3000])
 
         labels_dist: dict[str, int] = {}
         for c in classified:
@@ -345,13 +463,17 @@ class Classifier:
 
     # ---- internal: per-item classification ------------------------------
 
-    async def _classify_one(self, dynamic: ParsedDynamic) -> ClassifiedDynamic | None:
+    async def _classify_one(
+        self,
+        dynamic: ParsedDynamic,
+        roast_context: str = "",
+    ) -> ClassifiedDynamic | None:
         """对单条动态执行分类 + 总结，含并发控制与重试。"""
         async with self._semaphore:
             try:
                 for attempt in range(1, self._cfg.max_retries + 1):
                     try:
-                        result = await self._call_api(dynamic)
+                        result = await self._call_api(dynamic, roast_context)
                         return ClassifiedDynamic(
                             label=result.label,
                             reasoning=result.reasoning,
@@ -360,7 +482,7 @@ class Classifier:
                             source=dynamic,
                         )
 
-                    except RateLimitError:
+                    except (RateLimitError, GeminiRateLimitError):
                         wait = self._backoff_seconds(attempt, base=5.0)
                         logger.warning(
                             "频控 429 (attempt %d/%d) dynamic_id=%s, 等待 %.0fs",
@@ -369,7 +491,7 @@ class Classifier:
                         if attempt < self._cfg.max_retries:
                             await asyncio.sleep(wait)
 
-                    except APIError as exc:
+                    except (APIError, GeminiAPIError) as exc:
                         wait = self._backoff_seconds(attempt, base=2.0)
                         logger.warning(
                             "API 错误 (attempt %d/%d) dynamic_id=%s: %s",
@@ -378,7 +500,7 @@ class Classifier:
                         if attempt < self._cfg.max_retries:
                             await asyncio.sleep(wait)
 
-                    except (asyncio.TimeoutError, OSError) as exc:
+                    except (asyncio.TimeoutError, OSError, aiohttp.ClientError) as exc:
                         wait = self._backoff_seconds(attempt, base=2.0)
                         logger.warning(
                             "网络异常 (attempt %d/%d) dynamic_id=%s: %s",
@@ -411,9 +533,28 @@ class Classifier:
                 self._completed += 1
                 logger.info("分类进度: %d/%d", self._completed, self._total)
 
-    async def _call_api(self, dynamic: ParsedDynamic) -> ClassificationResult:
+    async def _call_api(
+        self,
+        dynamic: ParsedDynamic,
+        roast_context: str = "",
+    ) -> ClassificationResult:
         """调用 LLM API 获取单条分类 + 总结。"""
-        user_content = _build_user_content(dynamic, max_images=self._cfg.max_images)
+        if self._api_mode == "gemini":
+            raw_text = await self._call_gemini_api(dynamic, roast_context)
+            return _parse_classification(raw_text)
+        return await self._call_oai_api(dynamic, roast_context)
+
+    async def _call_oai_api(
+        self,
+        dynamic: ParsedDynamic,
+        roast_context: str = "",
+    ) -> ClassificationResult:
+        """通过 OpenAI 兼容接口获取单条分类 + 总结。"""
+        user_content = _build_user_content(
+            dynamic,
+            max_images=self._cfg.max_images,
+            roast_context=roast_context,
+        )
 
         response = await self._client.chat.completions.create(
             model=self._cfg.model,
@@ -440,6 +581,171 @@ class Classifier:
             )
         return _parse_classification(raw_text)
 
+    # ---- internal: Gemini 原生接口 --------------------------------------
+
+    async def _call_gemini_api(
+        self,
+        dynamic: ParsedDynamic,
+        roast_context: str = "",
+    ) -> str:
+        """通过 Gemini 原生 generateContent 接口获取单条分类 + 总结。"""
+        inline_instructions = _should_inline_gemini_instructions(self._cfg.api_base_url)
+        user_text = _dynamic_to_text(dynamic, roast_context)
+        if inline_instructions:
+            user_text = f"{_SYSTEM_PROMPT}\n\n{user_text}"
+
+        parts: list[dict[str, Any]] = [{"text": user_text}]
+
+        image_urls = _extract_image_urls(dynamic, self._cfg.max_images)
+        if image_urls:
+            async with aiohttp.ClientSession() as session:
+                image_parts = await asyncio.gather(
+                    *(self._fetch_image_part(session, url) for url in image_urls)
+                )
+            parts.extend(part for part in image_parts if part)
+
+        payload: dict[str, Any] = {
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": self._build_gemini_generation_config(),
+            "safetySettings": _GEMINI_SAFETY_SETTINGS,
+        }
+        if not inline_instructions:
+            payload["systemInstruction"] = {"parts": [{"text": _SYSTEM_PROMPT}]}
+
+        data = await self._post_gemini(payload)
+        raw_text = _parse_gemini_response(data)
+        if not raw_text:
+            raise GeminiAPIError("Gemini 返回空文本或被安全过滤")
+        logger.debug("Gemini 原始响应 dynamic_id=%s: %s", dynamic.dynamic_id, raw_text)
+        return raw_text
+
+    async def _generate_gemini_text(self, system_prompt: str, user_text: str) -> str:
+        """Gemini 原生模式的纯文本生成（用于重点摘要）。"""
+        inline_instructions = _should_inline_gemini_instructions(self._cfg.api_base_url)
+        if inline_instructions:
+            user_text = f"{system_prompt}\n\n{user_text}"
+
+        payload: dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": user_text}]}],
+            "generationConfig": self._build_gemini_generation_config(),
+            "safetySettings": _GEMINI_SAFETY_SETTINGS,
+        }
+        if not inline_instructions:
+            payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+        data = await self._post_gemini(payload)
+        raw_text = _parse_gemini_response(data)
+        if not raw_text:
+            raise GeminiAPIError("Gemini 返回空文本或被安全过滤")
+        return raw_text
+
+    def _build_gemini_generation_config(self) -> dict[str, Any]:
+        """构造 Gemini generateContent 的 generationConfig。
+
+        不下发 ``maxOutputTokens``：省略时即使用模型同步默认上限，
+        避免 gemini-2.0-flash（8192）与 2.5/3（65536）等不同上限导致 400。
+        """
+        config: dict[str, Any] = {}
+        level = (self._cfg.gemini_thinking_level or "").strip().upper()
+        if level:
+            config["thinkingConfig"] = {"thinkingLevel": level}
+        return config
+
+    async def _post_gemini(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """发送 Gemini 原生请求并返回解析后的 JSON。
+
+        中转站若拒绝 ``thinkingConfig`` 会返回 400，此时去掉该字段重试一次。
+        AI Studio 官方地址使用 ``x-goog-api-key``，中转站使用 Bearer Token。
+        """
+        base = _normalize_gemini_base(self._cfg.api_base_url)
+        if not base:
+            raise GeminiAPIError("未配置 Gemini API Base")
+        url = f"{base}/v1beta/models/{self._cfg.model}:generateContent"
+
+        headers = {"Content-Type": "application/json"}
+        if _is_aistudio_base(self._cfg.api_base_url):
+            headers["x-goog-api-key"] = self._cfg.api_key
+        else:
+            headers["Authorization"] = f"Bearer {self._cfg.api_key}"
+
+        payloads = [payload]
+        generation_config = payload.get("generationConfig") or {}
+        if "thinkingConfig" in generation_config:
+            fallback = dict(payload)
+            fallback["generationConfig"] = {
+                key: value
+                for key, value in generation_config.items()
+                if key != "thinkingConfig"
+            }
+            payloads.append(fallback)
+
+        timeout = aiohttp.ClientTimeout(
+            total=self._cfg.request_timeout,
+            connect=min(10.0, self._cfg.request_timeout),
+        )
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            for attempt_index, attempt_payload in enumerate(payloads):
+                async with session.post(url, headers=headers, json=attempt_payload) as resp:
+                    body = await resp.text()
+                    if resp.status == 400 and attempt_index + 1 < len(payloads):
+                        logger.warning(
+                            "Gemini 返回 400，去掉 thinkingConfig 重试一次: %s",
+                            body[:200],
+                        )
+                        continue
+                    if resp.status == 429:
+                        raise GeminiRateLimitError(f"HTTP 429: {body[:200]}", 429)
+                    if resp.status != 200:
+                        raise GeminiAPIError(
+                            f"HTTP {resp.status}: {body[:300]}", resp.status,
+                        )
+                    try:
+                        return json.loads(body)
+                    except json.JSONDecodeError as exc:
+                        raise GeminiAPIError(
+                            f"Gemini 响应非 JSON: {body[:200]}"
+                        ) from exc
+
+        raise GeminiAPIError("Gemini 请求未获得有效响应")
+
+    @staticmethod
+    async def _fetch_image_part(
+        session: aiohttp.ClientSession,
+        url: str,
+    ) -> dict[str, Any] | None:
+        """下载图片并编码为 Gemini inline_data part；失败返回 None。"""
+        secure_url = url.replace("http://", "https://", 1) if url.startswith("http://") else url
+        try:
+            async with session.get(
+                secure_url,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as resp:
+                if resp.status != 200:
+                    logger.warning("图片下载失败 %s: HTTP %d", secure_url, resp.status)
+                    return None
+                data = await resp.read()
+                if not data:
+                    logger.warning("图片内容为空: %s", secure_url)
+                    return None
+                if len(data) > _MAX_INLINE_IMAGE_BYTES:
+                    logger.warning(
+                        "图片超过 %d MB，已跳过: %s",
+                        _MAX_INLINE_IMAGE_BYTES // (1024 * 1024),
+                        secure_url,
+                    )
+                    return None
+                mime_type = (resp.headers.get("Content-Type") or "").split(";")[0].strip()
+                if not mime_type.startswith("image/"):
+                    mime_type = mimetypes.guess_type(secure_url)[0] or "image/jpeg"
+                return {
+                    "inline_data": {
+                        "mime_type": mime_type,
+                        "data": base64.b64encode(data).decode("ascii"),
+                    }
+                }
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            logger.warning("图片下载失败 %s: %s", secure_url, exc)
+            return None
+
     # ---- internal: highlights generation --------------------------------
 
     async def _generate_highlights(self, summaries: list[str]) -> list[str]:
@@ -449,26 +755,31 @@ class Classifier:
 
         for attempt in range(1, self._cfg.max_retries + 1):
             try:
-                response = await self._client.chat.completions.create(
-                    model=self._cfg.model,
-                    messages=[
-                        {"role": "system", "content": _HIGHLIGHTS_PROMPT},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                    max_completion_tokens=self._cfg.max_completion_tokens,
-                )
+                if self._api_mode == "gemini":
+                    raw_text = await self._generate_gemini_text(
+                        _HIGHLIGHTS_PROMPT, user_prompt,
+                    )
+                else:
+                    response = await self._client.chat.completions.create(
+                        model=self._cfg.model,
+                        messages=[
+                            {"role": "system", "content": _HIGHLIGHTS_PROMPT},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                        max_completion_tokens=self._cfg.max_completion_tokens,
+                    )
+                    raw_text = response.choices[0].message.content or ""
 
-                raw_text = response.choices[0].message.content or ""
                 logger.debug("Highlights 原始响应: %s", raw_text)
                 return _parse_highlights(raw_text)
 
-            except RateLimitError:
+            except (RateLimitError, GeminiRateLimitError):
                 wait = self._backoff_seconds(attempt, base=5.0)
                 logger.warning("Highlights 频控 (attempt %d/%d)", attempt, self._cfg.max_retries)
                 if attempt < self._cfg.max_retries:
                     await asyncio.sleep(wait)
 
-            except (APIError, asyncio.TimeoutError, OSError) as exc:
+            except (APIError, GeminiAPIError, asyncio.TimeoutError, OSError, aiohttp.ClientError) as exc:
                 wait = self._backoff_seconds(attempt, base=2.0)
                 logger.warning("Highlights API 异常 (attempt %d/%d): %s",
                                attempt, self._cfg.max_retries, exc)
@@ -494,6 +805,73 @@ class Classifier:
 # ---------------------------------------------------------------------------
 # 响应解析
 # ---------------------------------------------------------------------------
+
+
+def _parse_gemini_response(data: dict[str, Any]) -> str:
+    """解析 Gemini generateContent 响应，返回合并后的正文文本。
+
+    - 跳过 ``thought=true`` 的思考片段；
+    - ``promptFeedback.blockReason`` / 安全过滤 / 截断均返回空串，
+      交由上层重试；
+    - 兼容少数中转站返回 OpenAI 格式的情况。
+    """
+    if not isinstance(data, dict):
+        logger.warning("Gemini 响应不是字典: %r", type(data))
+        return ""
+
+    error = data.get("error")
+    if error:
+        message = error.get("message", str(error)) if isinstance(error, dict) else str(error)
+        raise GeminiAPIError(f"Gemini API 错误: {message}")
+
+    feedback = data.get("promptFeedback") or {}
+    if feedback.get("blockReason"):
+        logger.warning("Gemini 提示词被拦截: %s", feedback.get("blockReason"))
+        return ""
+
+    candidates = data.get("candidates") or []
+    if not candidates:
+        choices = data.get("choices") or []
+        if choices:
+            return (choices[0].get("message") or {}).get("content", "").strip()
+        logger.warning(
+            "Gemini 响应无候选: %s",
+            json.dumps(data, ensure_ascii=False)[:300],
+        )
+        return ""
+
+    candidate = candidates[0]
+    finish_reason = str(candidate.get("finishReason") or "").upper()
+    if finish_reason in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"}:
+        logger.warning("Gemini 内容被过滤: finishReason=%s", finish_reason)
+        return ""
+    if finish_reason == "MAX_TOKENS":
+        logger.warning("Gemini 响应被截断 (MAX_TOKENS)")
+        return ""
+
+    parts = (candidate.get("content") or {}).get("parts") or []
+    texts: list[str] = []
+    for part in parts:
+        if part.get("thought", False):
+            continue
+        text = (part.get("text") or "").strip()
+        if text:
+            texts.append(text)
+
+    if not texts:
+        logger.warning("Gemini 响应无有效文本 (finishReason=%s)", finish_reason or "unknown")
+        return ""
+
+    usage = data.get("usageMetadata") or {}
+    if usage:
+        logger.debug(
+            "Gemini Token 用量: prompt=%s candidates=%s total=%s",
+            usage.get("promptTokenCount"),
+            usage.get("candidatesTokenCount"),
+            usage.get("totalTokenCount"),
+        )
+
+    return "\n".join(texts)
 
 
 def _parse_classification(raw: str) -> ClassificationResult:

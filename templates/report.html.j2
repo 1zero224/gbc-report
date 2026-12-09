@@ -91,6 +91,7 @@
     color: var(--text);
     margin-bottom: 8px;
   }
+  .source-link { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
   .card .meta {
     font-size: 12px;
     color: var(--text-secondary);
@@ -199,6 +200,9 @@
     </div>
     {% endif %}
     <a class="bili-link" href="{{ item.url }}" target="_blank" rel="noopener">查看原文</a>
+    {% for match in item.provenance_matches %}
+    <p class="source-link">关联推文：<a href="{{ match.tweet_url }}" target="_blank" rel="noopener">@{{ match.author.screen_name }} · {{ match.tweet_id }}</a>{% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}</p>
+    {% endfor %}
 
     {% if item.origin %}
     <div class="origin-section">
@@ -243,6 +247,9 @@
     </div>
     {% endif %}
     <a class="bili-link" href="{{ item.url }}" target="_blank" rel="noopener">查看原文</a>
+    {% for match in item.provenance_matches %}
+    <p class="source-link">关联推文：<a href="{{ match.tweet_url }}" target="_blank" rel="noopener">@{{ match.author.screen_name }} · {{ match.tweet_id }}</a>{% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}</p>
+    {% endfor %}
 
     {% if item.origin %}
     <div class="origin-section">

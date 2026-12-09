@@ -15,6 +15,7 @@ from src.config import load_configs
 from src.cookie_fetcher import fetch_bilibili_credentials
 from src.renderer import Renderer, dump_classified_to_json
 from src.scraper import Scraper
+from src.manifest import fetch_manifest
 from src.sidecar_credentials import save_credentials_to_yaml
 from src.sidecar_core import (
     Emit,
@@ -91,7 +92,6 @@ async def run_generation_pipeline(
         lookback_days=lookback_days,
         since_timestamp=int(since.timestamp()),
     )
-
     emit({
         "type": "progress",
         "phase": "scraping",
@@ -103,12 +103,31 @@ async def run_generation_pipeline(
     if not dynamics:
         raise SidecarError("no_dynamics", "未采集到符合时间范围的动态。")
 
+    roast_sources: list[dict] = []
+    if scraper_config.manifest_api_url and scraper_config.manifest_api_token:
+        emit({"type": "progress", "phase": "manifest", "message": "正在读取 gbc_bot 已烤制推文作为本期背景"})
+        try:
+            manifest = await fetch_manifest(
+                scraper_config.manifest_api_url,
+                scraper_config.manifest_api_token,
+                since,
+                until,
+            )
+            roast_sources = manifest.get("roast_sources", [])
+            emit({
+                "type": "progress",
+                "phase": "manifest",
+                "message": f"已读取 {len(roast_sources)} 条烤推背景来源，不与单条 B 站动态绑定",
+            })
+        except Exception as exc:
+            raise SidecarError("manifest_fetch_failed", str(exc)) from exc
+
     emit({
         "type": "progress",
         "phase": "classifying",
         "message": f"正在调用模型分类，共 {len(dynamics)} 条",
     })
-    report = await Classifier(classifier_config).classify(dynamics)
+    report = await Classifier(classifier_config).classify(dynamics, roast_sources=roast_sources)
     if not report.dynamics:
         raise SidecarError("classification_empty", "分类结果为空。")
 

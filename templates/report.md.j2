@@ -21,6 +21,9 @@
 
 {% for item in mg.entries %}
 [{{ item.text }}]({{ item.url }})
+{% for match in item.provenance_matches %}
+  - 来源推文：[@{{ match.author.screen_name }} {{ match.tweet_id }}]({{ match.tweet_url }}){% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}
+{% endfor %}
 {% if item.origin_url %}
   - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
 {% endif %}
@@ -29,6 +32,9 @@
 {% else %}
 {% for item in cat.entries %}
 [{{ item.text }}]({{ item.url }})
+{% for match in item.provenance_matches %}
+  - 来源推文：[@{{ match.author.screen_name }} {{ match.tweet_id }}]({{ match.tweet_url }}){% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}
+{% endfor %}
 {% if item.origin_url %}
   - 原动态：[{{ item.origin_text }}]({{ item.origin_url }})
 {% endif %}

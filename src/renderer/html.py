@@ -97,6 +97,7 @@ def _build_html_entries(
             "images": _extract_images(source),
             "origin": None,
             "member": item.member,
+            "provenance_matches": getattr(source, "provenance_matches", []),
         }
 
         # 转发动态：构建原动态数据

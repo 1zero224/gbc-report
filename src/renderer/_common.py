@@ -125,6 +125,8 @@ def format_timestamp(ts: int) -> str:
 
 def build_link(dynamic: TextDynamic | PostDynamic) -> str:
     """根据动态类型构建 B 站链接。"""
+    if dynamic.external_url:
+        return dynamic.external_url
     if isinstance(dynamic, PostDynamic) and dynamic.dynamic_type == 8:
         if dynamic.bvid:
             return f"https://www.bilibili.com/video/{dynamic.bvid}"
@@ -208,6 +210,7 @@ def build_entries(
             "origin_text": origin_text,
             "_source": item,
             "_origin_source": _origin_source,
+            "provenance_matches": getattr(source, "provenance_matches", []),
         }
 
         # 成员动态附加 member 字段

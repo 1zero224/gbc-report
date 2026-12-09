@@ -34,8 +34,14 @@ from src.classifier import (
     ClassificationResult,
     ClassifiedDynamic,
     Classifier,
+    GeminiAPIError,
     _build_user_content,
     _dynamic_to_text,
+    _is_aistudio_base,
+    _normalize_api_mode,
+    _normalize_gemini_base,
+    _parse_gemini_response,
+    _should_inline_gemini_instructions,
     _parse_highlights,
     _SYSTEM_PROMPT,
 )
@@ -164,6 +170,7 @@ def test_config() -> None:
     assert cfg.max_retries == 3
     assert cfg.model == "mimo-v2.5"
     assert cfg.max_completion_tokens == 32768
+    assert cfg.api_mode in {"oai", "gemini"}
     print("[PASS] 测试 5：配置构建")
 
 
@@ -191,6 +198,90 @@ def test_parse_highlights() -> None:
 
 
 # ---------------------------------------------------------------------------
+# 测试 7：Gemini 原生模式辅助函数
+# ---------------------------------------------------------------------------
+
+
+def test_gemini_support() -> None:
+    """验证 api_mode 归一化、base 处理与 Gemini 响应解析。"""
+    assert _normalize_api_mode("gemini") == "gemini"
+    assert _normalize_api_mode("gemini-proxy") == "gemini"
+    assert _normalize_api_mode("google") == "gemini"
+    assert _normalize_api_mode("") == "oai"
+    assert _normalize_api_mode("openai") == "oai"
+    assert _normalize_api_mode("unknown-mode") == "oai"
+
+    assert _is_aistudio_base("https://generativelanguage.googleapis.com")
+    assert not _is_aistudio_base("https://proxy.example.com")
+    assert (
+        _normalize_gemini_base("https://generativelanguage.googleapis.com/v1beta")
+        == "https://generativelanguage.googleapis.com"
+    )
+    assert (
+        _normalize_gemini_base("https://proxy.example.com/v1beta/openai")
+        == "https://proxy.example.com"
+    )
+
+    assert not _should_inline_gemini_instructions("https://generativelanguage.googleapis.com")
+    assert not _should_inline_gemini_instructions("http://127.0.0.1:8080")
+    assert _should_inline_gemini_instructions("https://proxy.example.com")
+
+    raw = '{"label": "其它", "reasoning": "r", "summary": "s", "member": ""}'
+    assert _parse_gemini_response({
+        "candidates": [{
+            "content": {"parts": [{"text": raw}]},
+            "finishReason": "STOP",
+        }],
+    }) == raw
+
+    # 跳过 thought 片段
+    assert _parse_gemini_response({
+        "candidates": [{
+            "content": {"parts": [
+                {"text": "thinking...", "thought": True},
+                {"text": raw},
+            ]},
+            "finishReason": "STOP",
+        }],
+    }) == raw
+
+    # 安全拦截 / 截断
+    assert _parse_gemini_response({"promptFeedback": {"blockReason": "SAFETY"}}) == ""
+    assert _parse_gemini_response({
+        "candidates": [{"content": {"parts": [{"text": raw}]}, "finishReason": "MAX_TOKENS"}],
+    }) == ""
+
+    # OpenAI 兼容兜底
+    assert _parse_gemini_response({
+        "choices": [{"message": {"content": raw}}],
+    }) == raw
+
+    # 错误响应抛出 GeminiAPIError
+    try:
+        _parse_gemini_response({"error": {"message": "bad key", "code": 400}})
+    except GeminiAPIError as exc:
+        assert "bad key" in str(exc)
+    else:
+        raise AssertionError("错误响应应抛出 GeminiAPIError")
+
+    # generationConfig 构造
+    cfg = ClassifierConfig(
+        api_mode="gemini",
+        api_key="dummy",
+        model="gemini-2.0-flash",
+        gemini_thinking_level="high",
+    )
+    gen_config = Classifier(cfg)._build_gemini_generation_config()
+    assert "maxOutputTokens" not in gen_config
+    assert gen_config["thinkingConfig"] == {"thinkingLevel": "HIGH"}
+
+    no_thinking = Classifier(ClassifierConfig(api_mode="gemini", api_key="dummy"))
+    assert no_thinking._build_gemini_generation_config() == {}
+
+    print("[PASS] 测试 7：Gemini 原生模式辅助函数")
+
+
+# ---------------------------------------------------------------------------
 # 主入口
 # ---------------------------------------------------------------------------
 
@@ -212,6 +303,7 @@ def main() -> None:
     test_config()
     test_content_serialization(samples)
     test_parse_highlights()
+    test_gemini_support()
     asyncio.run(test_classification_async(samples))
 
 

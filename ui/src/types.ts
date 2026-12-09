@@ -14,9 +14,13 @@ export type ConfigForm = {
   dynamic_start_at: string;
   min_delay: number;
   max_delay: number;
+  manifest_api_url: string;
+  manifest_api_token: string;
+  api_mode: string;
   api_base_url: string;
   api_key: string;
   model: string;
+  gemini_thinking_level: string;
   max_concurrency: number;
   request_timeout: number;
 };

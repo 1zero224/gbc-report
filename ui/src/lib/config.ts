@@ -15,9 +15,13 @@ export const DEFAULT_FORM: ConfigForm = {
   dynamic_start_at: "",
   min_delay: 2.0,
   max_delay: 5.0,
+  manifest_api_url: "",
+  manifest_api_token: "",
+  api_mode: "oai",
   api_base_url: "https://token-plan-cn.xiaomimimo.com/v1",
   api_key: "",
   model: "mimo-v2.5",
+  gemini_thinking_level: "",
   max_concurrency: 5,
   request_timeout: 60.0,
 };
@@ -36,9 +40,16 @@ export function parseConfig(raw: string): ConfigForm {
     ),
     min_delay: readNumber(scraper.min_delay, DEFAULT_FORM.min_delay),
     max_delay: readNumber(scraper.max_delay, DEFAULT_FORM.max_delay),
+    manifest_api_url: readString(scraper.manifest_api_url, DEFAULT_FORM.manifest_api_url),
+    manifest_api_token: readString(scraper.manifest_api_token, DEFAULT_FORM.manifest_api_token),
+    api_mode: readString(classifier.api_mode, DEFAULT_FORM.api_mode),
     api_base_url: readString(classifier.api_base_url, DEFAULT_FORM.api_base_url),
     api_key: readString(classifier.api_key, DEFAULT_FORM.api_key),
     model: readString(classifier.model, DEFAULT_FORM.model),
+    gemini_thinking_level: readString(
+      classifier.gemini_thinking_level,
+      DEFAULT_FORM.gemini_thinking_level,
+    ),
     max_concurrency: readNumber(
       classifier.max_concurrency,
       DEFAULT_FORM.max_concurrency,
@@ -64,11 +75,15 @@ export function buildConfigYaml(value: ConfigForm) {
       dynamic_start_at: shanghaiInputToIso(value.dynamic_start_at),
       min_delay: value.min_delay,
       max_delay: value.max_delay,
+      manifest_api_url: value.manifest_api_url.trim(),
+      manifest_api_token: value.manifest_api_token,
     },
     classifier: {
+      api_mode: value.api_mode,
       api_base_url: value.api_base_url.trim(),
       api_key: value.api_key,
       model: value.model.trim(),
+      gemini_thinking_level: value.gemini_thinking_level.trim(),
       max_concurrency: value.max_concurrency,
       request_timeout: value.request_timeout,
     },
@@ -88,6 +103,9 @@ export function validateConfigSettings(value: ConfigForm) {
     return "动态开始时间格式无效，请重新选择东八区时间。";
   }
   if (value.max_delay < value.min_delay) return "最大延迟不能小于最小延迟。";
+  if (Boolean(value.manifest_api_url.trim()) !== Boolean(value.manifest_api_token.trim())) {
+    return "Manifest API 地址和 Token 必须同时填写，或同时留空。";
+  }
   return "";
 }
 
