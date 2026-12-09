@@ -12,7 +12,7 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const DEFAULT_CONFIG: &str = r#"scraper:
-  host_uid: ""
+  host_uid: "524439141"
   cookie: ""
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
   dynamic_start_at: ""
@@ -20,9 +20,10 @@ const DEFAULT_CONFIG: &str = r#"scraper:
   max_delay: 5.0
 
 classifier:
-  api_base_url: "https://token-plan-cn.xiaomimimo.com/v1"
+  api_mode: "gemini"
+  api_base_url: "https://generativelanguage.googleapis.com"
   api_key: ""
-  model: "mimo-v2.5"
+  model: "gemini-4-hydrogen"
   max_concurrency: 5
   request_timeout: 60.0
 "#;

@@ -29,11 +29,18 @@ export function WindowFrame({ titleBar, children, className }: WindowFrameProps)
   }, []);
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-transparent p-3">
+    <div
+      className={cn(
+        "h-screen w-screen overflow-hidden bg-transparent",
+        isMaximized ? "p-0" : "p-3",
+      )}
+    >
       <div
         className={cn(
-          "flex h-full w-full flex-col overflow-hidden border border-border/90 bg-background text-foreground shadow-2xl shadow-black/20",
-          isMaximized ? "rounded-none" : "rounded-xl",
+          "flex h-full w-full flex-col overflow-hidden bg-background text-foreground",
+          isMaximized
+            ? "rounded-none border-0 shadow-none"
+            : "rounded-xl border border-border shadow-xl shadow-slate-900/12",
           className,
         )}
       >

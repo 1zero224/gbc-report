@@ -126,7 +126,6 @@ gbc-report/
 │   ├── main.py                 # 主入口（CLI + 全流程编排）
 │   ├── config.py               # 配置管理（YAML + 环境变量 + CLI）
 │   ├── scraper.py              # B 站动态采集（patchright）
-│   ├── manifest.py             # gbc_bot 烤推背景来源清单客户端
 │   ├── cookie_fetcher.py       # Chrome Cookie 自动获取
 │   ├── parser.py               # API 响应解析（Pydantic）
 │   ├── classifier.py           # 大模型分类（OpenAI 兼容接口）

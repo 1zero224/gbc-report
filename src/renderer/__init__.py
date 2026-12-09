@@ -80,6 +80,7 @@ class Renderer:
         *,
         issue_title: str = "",
         reviewer: str = "",
+        show_item_summary: bool = True,
         group_by_topic: bool = False,
     ) -> str:
         """渲染独立 HTML 页面，可直接在浏览器中打开。"""
@@ -88,6 +89,7 @@ class Renderer:
             highlights,
             issue_title=issue_title,
             reviewer=reviewer,
+            show_item_summary=show_item_summary,
             group_by_topic=group_by_topic,
         )
 

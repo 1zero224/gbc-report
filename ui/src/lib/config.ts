@@ -8,23 +8,25 @@ const ISO_TIMEZONE_PATTERN = /(?:Z|[+-]\d{2}:\d{2})$/i;
 const FIRST_RUN_LOOKBACK_DAYS = 7;
 
 export const DEFAULT_FORM: ConfigForm = {
-  host_uid: "",
+  host_uid: "524439141",
   cookie: "",
   user_agent:
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
   dynamic_start_at: "",
   min_delay: 2.0,
   max_delay: 5.0,
-  manifest_api_url: "",
-  manifest_api_token: "",
-  api_mode: "oai",
-  api_base_url: "https://token-plan-cn.xiaomimimo.com/v1",
+  api_mode: "gemini",
+  api_base_url: "https://generativelanguage.googleapis.com",
   api_key: "",
-  model: "mimo-v2.5",
+  model: "gemini-4-hydrogen",
   gemini_thinking_level: "",
   max_concurrency: 5,
   request_timeout: 60.0,
   enable_batch_calibration: true,
+  jev_enabled: true,
+  jev_api_key: "",
+  jev_model: "jev-latest",
+  jev_confidence_threshold: 0.6,
   reviewer: "",
   show_item_summary: true,
   group_by_topic: true,
@@ -46,8 +48,6 @@ export function parseConfig(raw: string): ConfigForm {
     ),
     min_delay: readNumber(scraper.min_delay, DEFAULT_FORM.min_delay),
     max_delay: readNumber(scraper.max_delay, DEFAULT_FORM.max_delay),
-    manifest_api_url: readString(scraper.manifest_api_url, DEFAULT_FORM.manifest_api_url),
-    manifest_api_token: readString(scraper.manifest_api_token, DEFAULT_FORM.manifest_api_token),
     api_mode: readString(classifier.api_mode, DEFAULT_FORM.api_mode),
     api_base_url: readString(classifier.api_base_url, DEFAULT_FORM.api_base_url),
     api_key: readString(classifier.api_key, DEFAULT_FORM.api_key),
@@ -64,6 +64,13 @@ export function parseConfig(raw: string): ConfigForm {
     enable_batch_calibration: readBoolean(
       classifier.enable_batch_calibration,
       DEFAULT_FORM.enable_batch_calibration,
+    ),
+    jev_enabled: readBoolean(classifier.jev_enabled, DEFAULT_FORM.jev_enabled),
+    jev_api_key: readString(classifier.jev_api_key, DEFAULT_FORM.jev_api_key),
+    jev_model: readString(classifier.jev_model, DEFAULT_FORM.jev_model),
+    jev_confidence_threshold: readNumber(
+      classifier.jev_confidence_threshold,
+      DEFAULT_FORM.jev_confidence_threshold,
     ),
     reviewer: readString(report.reviewer, DEFAULT_FORM.reviewer),
     show_item_summary: readBoolean(
@@ -92,8 +99,6 @@ export function buildConfigYaml(value: ConfigForm) {
       dynamic_start_at: shanghaiInputToIso(value.dynamic_start_at),
       min_delay: value.min_delay,
       max_delay: value.max_delay,
-      manifest_api_url: value.manifest_api_url.trim(),
-      manifest_api_token: value.manifest_api_token,
     },
     classifier: {
       api_mode: value.api_mode,
@@ -104,6 +109,10 @@ export function buildConfigYaml(value: ConfigForm) {
       max_concurrency: value.max_concurrency,
       request_timeout: value.request_timeout,
       enable_batch_calibration: value.enable_batch_calibration,
+      jev_enabled: value.jev_enabled,
+      jev_api_key: value.jev_api_key.trim(),
+      jev_model: value.jev_model.trim() || "jev-latest",
+      jev_confidence_threshold: value.jev_confidence_threshold,
     },
     report: {
       reviewer: value.reviewer.trim(),
@@ -127,9 +136,6 @@ export function validateConfigSettings(value: ConfigForm) {
     return "动态开始时间格式无效，请重新选择东八区时间。";
   }
   if (value.max_delay < value.min_delay) return "最大延迟不能小于最小延迟。";
-  if (Boolean(value.manifest_api_url.trim()) !== Boolean(value.manifest_api_token.trim())) {
-    return "Manifest API 地址和 Token 必须同时填写，或同时留空。";
-  }
   return "";
 }
 

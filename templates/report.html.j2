@@ -6,292 +6,422 @@
 <title>{{ issue_title }}</title>
 <style>
   :root {
-    --bg: #f5f5f7;
-    --card-bg: #fff;
-    --text: #1d1d1f;
-    --text-secondary: #86868b;
-    --accent: #fb7299;
-    --border: #e5e5ea;
-    --radius: 12px;
+    --page-bg: #f6f7f8;
+    --article-bg: #ffffff;
+    --card-bg: #f6f7f8;
+    --card-hover: #f1f2f3;
+    --text-primary: #18191c;
+    --text-regular: #61666d;
+    --text-muted: #9499a0;
+    --border: #e3e5e7;
+    --bili-pink: #fb7299;
+    --bili-blue: #00aeec;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-      "Microsoft YaHei", sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    line-height: 1.6;
-    padding: 24px 16px 64px;
-  }
-  .container { max-width: 720px; margin: 0 auto; }
-  header {
-    text-align: center;
-    padding: 32px 0 24px;
-  }
-  header h1 {
-    font-size: 24px;
-    font-weight: 700;
-    background: linear-gradient(135deg, #fb7299, #ff8eb3);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-  header .subtitle {
-    font-size: 13px;
-    color: var(--text-secondary);
-    margin-top: 4px;
-  }
-
-  .highlights {
-    background: linear-gradient(135deg, #fff0f3, #fff5f7);
-    border-radius: var(--radius);
-    padding: 20px 24px;
-    margin-bottom: 28px;
-    border: 1px solid #ffe0e6;
-  }
-  .highlights h2 {
-    font-size: 15px;
-    color: var(--accent);
-    margin-bottom: 12px;
-  }
-  .highlights ol {
-    padding-left: 20px;
-    font-size: 14px;
-  }
-  .highlights li { margin-bottom: 6px; }
-
-  .category { margin-bottom: 28px; }
-  .category h2 {
-    font-size: 18px;
-    font-weight: 700;
-    padding: 8px 0;
-    margin-bottom: 12px;
-    border-bottom: 2px solid var(--accent);
-    display: inline-block;
-  }
-  .category .member-header {
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica,
+      Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--page-bg);
+    color: var(--text-primary);
     font-size: 16px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    margin: 16px 0 8px;
-    padding-left: 8px;
-    border-left: 3px solid var(--accent);
+    line-height: 1.8;
+    padding: 28px 16px 64px;
+    -webkit-font-smoothing: antialiased;
   }
-
-  .card {
-    background: var(--card-bg);
-    border-radius: var(--radius);
-    padding: 16px 20px;
-    margin-bottom: 12px;
+  .article-shell {
+    max-width: 720px;
+    margin: 0 auto;
+    background: var(--article-bg);
     border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 36px 44px 48px;
   }
-  .card .summary {
+  .article-title {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+  }
+  .article-meta {
+    font-size: 13px;
+    color: var(--text-muted);
+    padding-bottom: 20px;
+    margin-bottom: 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .preview-pill {
+    display: inline-block;
+    font-size: 11px;
+    color: var(--bili-blue);
+    background: #e8f7ff;
+    padding: 1px 8px;
+    border-radius: 4px;
+  }
+
+  .bili-p {
+    font-size: 16px;
+    line-height: 1.85;
+    color: var(--text-primary);
+    margin: 10px 0;
+  }
+  .bili-highlight {
+    text-align: center;
+    font-size: 16px;
+    line-height: 1.9;
+    color: var(--text-primary);
+    margin: 10px 0;
+  }
+  .bili-hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 26px 0;
+  }
+  .bili-h2 {
+    text-align: center;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--text-primary);
+    margin: 24px 0 16px;
+  }
+  .bili-h3 {
+    text-align: center;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--text-primary);
+    margin: 20px 0 12px;
+  }
+  .bili-day-label {
+    text-align: center;
     font-size: 14px;
     font-weight: 600;
-    color: var(--text);
-    margin-bottom: 8px;
+    color: var(--text-regular);
+    margin: 16px 0 10px;
   }
-  .source-link { margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
-  .card .meta {
-    font-size: 12px;
-    color: var(--text-secondary);
-    margin-bottom: 8px;
+  .bili-caption {
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--text-primary);
+    margin: 14px 0 6px;
   }
-  .card .meta span { margin-right: 12px; }
-  .card .content {
-    font-size: 14px;
-    color: var(--text);
-    margin-bottom: 10px;
-    white-space: pre-wrap;
-    word-break: break-word;
-  }
-  .card .media {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 10px;
-  }
-  .card .media img {
-    max-width: 100%;
-    max-height: 240px;
-    border-radius: 8px;
-    object-fit: cover;
-  }
-  .card .bili-link {
-    display: inline-block;
-    font-size: 13px;
-    color: var(--accent);
-    text-decoration: none;
-    padding: 4px 12px;
-    border: 1px solid var(--accent);
-    border-radius: 20px;
-  }
-  .card .bili-link:hover { background: var(--accent); color: #fff; }
 
-  .origin-section {
-    margin-top: 12px;
-    padding: 12px 16px;
-    background: #fafafa;
+  /* B站专栏内嵌视频卡片 */
+  .bili-video-card {
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
     border-radius: 8px;
-    border-left: 3px solid var(--border);
+    padding: 12px;
+    margin: 8px 0 16px;
+    text-decoration: none;
+    color: inherit;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
   }
-  .origin-section .origin-label {
+  .bili-video-card:hover {
+    background: var(--card-hover);
+    border-color: #d0d4d9;
+  }
+  .bili-video-cover {
+    position: relative;
+    width: 176px;
+    height: 99px;
+    border-radius: 6px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #e7e9ec;
+  }
+  .bili-video-cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .bili-play-icon {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.48);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bili-play-icon::after {
+    content: "";
+    display: block;
+    margin-left: 3px;
+    border-style: solid;
+    border-width: 6px 0 6px 11px;
+    border-color: transparent transparent transparent #ffffff;
+  }
+  .bili-duration {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    font-size: 11px;
+    line-height: 1.3;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.62);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .bili-video-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .bili-video-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--text-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .bili-video-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--text-muted);
+    margin-top: 8px;
+  }
+
+  /* B站专栏内嵌动态卡片 */
+  .bili-opus-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin: 8px 0 16px;
+    text-decoration: none;
+    color: inherit;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+  .bili-opus-card:hover {
+    background: var(--card-hover);
+    border-color: #d0d4d9;
+  }
+  .bili-opus-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .bili-opus-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-regular);
     margin-bottom: 6px;
   }
-  .origin-section .card {
-    border: none;
-    padding: 0;
-    margin: 0;
+  .bili-opus-text {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--text-primary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .bili-opus-thumb {
+    position: relative;
+    width: 84px;
+    height: 84px;
+    border-radius: 6px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #e7e9ec;
+  }
+  .bili-opus-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .bili-pic-count {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    font-size: 10px;
+    line-height: 1.3;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.58);
+    padding: 1px 5px;
+    border-radius: 4px;
   }
 
-  footer {
-    text-align: center;
+  .bili-badge {
+    display: inline-block;
+    font-size: 11px;
+    line-height: 1.3;
+    padding: 1px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  .bili-badge-video {
+    color: var(--bili-pink);
+    background: #fff0f4;
+  }
+  .bili-badge-opus {
+    color: var(--bili-blue);
+    background: #e8f7ff;
+  }
+
+  .source-link {
+    margin: -10px 0 14px;
     font-size: 12px;
-    color: var(--text-secondary);
-    padding-top: 32px;
+    color: var(--text-muted);
+  }
+  .source-link a {
+    color: var(--bili-blue);
+    text-decoration: none;
+  }
+  .source-link a:hover {
+    text-decoration: underline;
+  }
+
+  .bili-footer {
+    margin-top: 24px;
+    font-size: 15px;
+    line-height: 1.85;
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 600px) {
+    .article-shell {
+      padding: 24px 18px 36px;
+    }
+    .article-title {
+      font-size: 22px;
+    }
+    .bili-video-cover {
+      width: 132px;
+      height: 74px;
+    }
   }
 </style>
 </head>
 <body>
-<div class="container">
-
-<header>
-  <h1>{{ issue_title }}</h1>
-  <p class="subtitle">刺刺们好，欢迎收看本期刺刺周报！</p>
-</header>
-
-{% if highlights %}
-<section class="highlights">
-  <h2>&#x1F4CC; 本期重点摘要</h2>
-  <ol>
-  {% for h in highlights %}
-    <li>{{ h }}</li>
-  {% endfor %}
-  </ol>
-</section>
-{% endif %}
-
-{% for cat in categories %}
-<section class="category">
-  <h2>{{ cat.name }}</h2>
-
-  {% if cat.member_groups %}
-  {% for mg in cat.member_groups %}
-  <div class="member-header">{{ mg.member }}</div>
-  {% for dg in mg.day_groups %}
-  {% if dg.label %}
-  <div style="font-size:13px; color:var(--text-secondary); margin:10px 0 6px;">{{ dg.label }}</div>
+{% macro render_entry(item) %}
+  {% if show_item_summary and item.caption %}
+  <p class="bili-caption">{{ item.caption }}</p>
   {% endif %}
-  {% for item in dg.entries %}
-  <article class="card">
-    {% if item.summary %}
-    <div class="summary">{{ item.summary }}</div>
-    {% endif %}
-    <div class="meta">
-      <span>{{ item.time }}</span>
-      <span>{{ item.author }}</span>
-    </div>
-    {% if item.content %}
-    <div class="content">{{ item.content }}</div>
-    {% endif %}
-    {% if item.images %}
-    <div class="media">
-      {% for img in item.images %}
-      <img src="{{ img }}" loading="lazy" referrerpolicy="no-referrer" alt="">
-      {% endfor %}
-    </div>
-    {% endif %}
-    <a class="bili-link" href="{{ item.url }}" target="_blank" rel="noopener">查看原文</a>
-    {% for match in item.provenance_matches %}
-    <p class="source-link">关联推文：<a href="{{ match.tweet_url }}" target="_blank" rel="noopener">@{{ match.author.screen_name }} · {{ match.tweet_id }}</a>{% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}</p>
-    {% endfor %}
 
-    {% if item.origin %}
-    <div class="origin-section">
-      <div class="origin-label">原动态</div>
-      <article class="card">
-        {% if item.origin.summary %}<div class="summary">{{ item.origin.summary }}</div>{% endif %}
-        <div class="meta"><span>{{ item.origin.time }}</span><span>{{ item.origin.author }}</span></div>
-        {% if item.origin.content %}<div class="content">{{ item.origin.content }}</div>{% endif %}
-        {% if item.origin.images %}
-        <div class="media">
-          {% for img in item.origin.images %}
-          <img src="{{ img }}" loading="lazy" referrerpolicy="no-referrer" alt="">
-          {% endfor %}
-        </div>
-        {% endif %}
-        <a class="bili-link" href="{{ item.origin.url }}" target="_blank" rel="noopener">查看原文</a>
-      </article>
+  {% if item.is_video %}
+  <a class="bili-video-card" href="{{ item.url }}" target="_blank" rel="noopener">
+    <div class="bili-video-cover">
+      {% if item.cover_url %}
+      <img src="{{ item.cover_url }}" loading="lazy" referrerpolicy="no-referrer" alt="">
+      {% endif %}
+      <span class="bili-play-icon" aria-hidden="true"></span>
+      {% if item.duration_text %}
+      <span class="bili-duration">{{ item.duration_text }}</span>
+      {% endif %}
     </div>
-    {% endif %}
-  </article>
-  {% endfor %}
-  {% endfor %}
-  {% endfor %}
-
+    <div class="bili-video-info">
+      <div class="bili-video-title">{{ item.title or item.content }}</div>
+      <div class="bili-video-meta">
+        <span class="bili-badge bili-badge-video">视频</span>
+        <span>{{ item.author }}</span>
+      </div>
+    </div>
+  </a>
   {% else %}
-  {% for tg in cat.topic_groups %}
-  {% if tg.topic %}
-  <div class="member-header">{{ tg.topic }}</div>
-  {% endif %}
-  {% for item in tg.entries %}
-  <article class="card">
-    {% if item.summary %}
-    <div class="summary">{{ item.summary }}</div>
-    {% endif %}
-    <div class="meta">
-      <span>{{ item.time }}</span>
-      <span>{{ item.author }}</span>
+  <a class="bili-opus-card" href="{{ item.url }}" target="_blank" rel="noopener">
+    <div class="bili-opus-body">
+      <div class="bili-opus-header">
+        <span class="bili-badge bili-badge-opus">动态</span>
+        <span>{{ item.author }}的动态</span>
+      </div>
+      {% if item.content %}
+      <div class="bili-opus-text">{{ item.content }}</div>
+      {% endif %}
     </div>
-    {% if item.content %}
-    <div class="content">{{ item.content }}</div>
-    {% endif %}
     {% if item.images %}
-    <div class="media">
-      {% for img in item.images %}
-      <img src="{{ img }}" loading="lazy" referrerpolicy="no-referrer" alt="">
-      {% endfor %}
+    <div class="bili-opus-thumb">
+      <img src="{{ item.images[0] }}" loading="lazy" referrerpolicy="no-referrer" alt="">
+      {% if item.images | length > 1 %}
+      <span class="bili-pic-count">共{{ item.images | length }}图</span>
+      {% endif %}
     </div>
     {% endif %}
-    <a class="bili-link" href="{{ item.url }}" target="_blank" rel="noopener">查看原文</a>
-    {% for match in item.provenance_matches %}
-    <p class="source-link">关联推文：<a href="{{ match.tweet_url }}" target="_blank" rel="noopener">@{{ match.author.screen_name }} · {{ match.tweet_id }}</a>{% if match.reposter.screen_name %}（由 @{{ match.reposter.screen_name }} 转推）{% endif %}</p>
-    {% endfor %}
-
-    {% if item.origin %}
-    <div class="origin-section">
-      <div class="origin-label">原动态</div>
-      <article class="card">
-        {% if item.origin.summary %}<div class="summary">{{ item.origin.summary }}</div>{% endif %}
-        <div class="meta"><span>{{ item.origin.time }}</span><span>{{ item.origin.author }}</span></div>
-        {% if item.origin.content %}<div class="content">{{ item.origin.content }}</div>{% endif %}
-        {% if item.origin.images %}
-        <div class="media">
-          {% for img in item.origin.images %}
-          <img src="{{ img }}" loading="lazy" referrerpolicy="no-referrer" alt="">
-          {% endfor %}
-        </div>
-        {% endif %}
-        <a class="bili-link" href="{{ item.origin.url }}" target="_blank" rel="noopener">查看原文</a>
-      </article>
-    </div>
-    {% endif %}
-  </article>
-  {% endfor %}
-  {% endfor %}
+  </a>
   {% endif %}
+{% endmacro %}
 
-</section>
-{% endfor %}
+<article class="article-shell">
+  <h1 class="article-title">{{ issue_title }}</h1>
+  <div class="article-meta">
+    <span class="preview-pill">B站专栏样式预览</span>
+    <span>{{ date_now }}</span>
+  </div>
 
-<footer>
-  <p>技术支持：Cloudwish</p>
-  <p>审核：{{ reviewer }}</p>
-  <p style="margin-top:8px; font-size:11px; color:#aaa;">Generated by GBC Weekly Report &middot; {{ date_now }}</p>
-</footer>
+  <p class="bili-p">刺刺们好，欢迎收看本期刺刺周报！</p>
+  <p class="bili-p">本期您将看到：</p>
 
-</div>
+  {% for h in highlights %}
+  <p class="bili-highlight">{{ h }}</p>
+  {% endfor %}
+
+  <p class="bili-p">话不多说，请看正文！</p>
+
+  <hr class="bili-hr">
+
+  {% for cat in categories %}
+  <section class="category">
+    <h2 class="bili-h2">{{ cat.name }}</h2>
+
+    {% if cat.member_groups %}
+      {% for mg in cat.member_groups %}
+      <h3 class="bili-h3">{{ mg.member }}</h3>
+        {% for dg in mg.day_groups %}
+          {% if dg.label %}
+          <p class="bili-day-label">{{ dg.label }}</p>
+          {% endif %}
+          {% for item in dg.entries %}
+            {{ render_entry(item) }}
+          {% endfor %}
+        {% endfor %}
+      {% endfor %}
+    {% else %}
+      {% for tg in cat.topic_groups %}
+        {% if tg.topic %}
+        <h3 class="bili-h3">{{ tg.topic }}</h3>
+        {% endif %}
+        {% for item in tg.entries %}
+          {{ render_entry(item) }}
+        {% endfor %}
+      {% endfor %}
+    {% endif %}
+  </section>
+
+  <hr class="bili-hr">
+  {% endfor %}
+
+  <div class="bili-footer">
+    <p>技术支持：Cloudwish</p>
+    <p>审核：{{ reviewer }}</p>
+  </div>
+</article>
 </body>
 </html>

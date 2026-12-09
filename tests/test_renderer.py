@@ -542,13 +542,13 @@ def test_html_empty_input() -> None:
 
 
 def test_md_repost_origin() -> None:
-    """验证 Markdown 中转发动态下方渲染原动态链接。"""
+    """验证 Markdown 中转发动态直接展开为原动态链接，不显示“原动态：”双层结构。"""
     origin_text = TextDynamic(
         dynamic_id="9999", dynamic_type=2, timestamp=_TS_BASE,
         content="被转发的原始图文内容", user=_USER_B,
     )
     repost = ClassifiedDynamic(
-        label="刺团情报", reasoning="", summary="转发了一条动态",
+        label="刺团情报", reasoning="", summary="原始图文摘要",
         source=TextDynamic(
             dynamic_id="1001", dynamic_type=1, timestamp=_TS_BASE + 86400,
             content="快来看这个！", user=_USER_A,
@@ -559,13 +559,10 @@ def test_md_repost_origin() -> None:
     renderer = Renderer()
     output = renderer.render([repost])
 
-    # 主动态链接
-    assert "[快来看这个！](https://www.bilibili.com/opus/1001)" in output
-    # 原动态缩进链接
-    assert "  - 原动态：[" in output, f"缺少原动态标签: {output}"
-    assert "https://www.bilibili.com/opus/9999" in output
-    # 原动态文本（截断后）
-    assert "被转发的原始图文内容" in output
+    # 直接以原动态渲染，不输出转发动态+原动态双层形式
+    assert "[被转发的原始图文内容](https://www.bilibili.com/opus/9999)" in output
+    assert "原动态" not in output
+    assert "快来看这个！" not in output
 
     # 非转发动态不应有原动态标记
     non_repost = ClassifiedDynamic(
@@ -576,23 +573,23 @@ def test_md_repost_origin() -> None:
     output2 = renderer.render([non_repost])
     assert "原动态" not in output2
 
-    print("[PASS] 测试 14：Markdown 转发原动态渲染")
+    print("[PASS] 测试 14：Markdown 转发直接展开原动态")
 
 
 # ---------------------------------------------------------------------------
-# 测试 15：HTML 转发原动态卡片
+# 测试 15：富文本与 HTML 转发直接展开为原动态卡片
 # ---------------------------------------------------------------------------
 
 
 def test_html_repost_origin() -> None:
-    """验证 HTML 中转发动态下方渲染原动态卡片。"""
+    """验证富文本和 HTML 中转发视频直接渲染为单张视频卡片，不出现“原动态：”。"""
     origin_video = PostDynamic(
         dynamic_id="8888", dynamic_type=8, timestamp=_TS_BASE,
         bvid="BVorigin8888", title="原始视频标题",
         cover_url="https://example.com/cover.jpg", user=_USER_B,
     )
     repost = ClassifiedDynamic(
-        label="刺团情报", reasoning="", summary="转发视频动态",
+        label="刺团情报", reasoning="", summary="原始视频摘要",
         source=TextDynamic(
             dynamic_id="3001", dynamic_type=1, timestamp=_TS_BASE + 86400,
             content="这个视频很棒", user=_USER_A,
@@ -603,10 +600,16 @@ def test_html_repost_origin() -> None:
     renderer = Renderer()
     output = renderer.render_richtext([repost])
 
-    # 应包含 原动态 标签和 origin card
-    assert "原动态：" in output
+    # 直接渲染为视频卡片，无“原动态：”和外层转发 opus-card
+    assert "原动态" not in output
     assert "BVorigin8888" in output
-    assert "data-type=\"video-card\"" in output  # origin is video card
+    assert 'data-type="video-card"' in output
+    assert 'data-type="opus-card"' not in output
+
+    html_out = renderer.render_html([repost])
+    assert "原动态" not in html_out
+    assert "原始视频标题" in html_out
+    assert "BVorigin8888" in html_out
 
     # 非转发动态不应有原动态标记
     non_repost = ClassifiedDynamic(
@@ -617,7 +620,7 @@ def test_html_repost_origin() -> None:
     output2 = renderer.render_richtext([non_repost])
     assert "原动态" not in output2
 
-    print("[PASS] 测试 15：HTML 转发原动态卡片")
+    print("[PASS] 测试 15：富文本与 HTML 转发直接展开原动态")
 
 
 def main() -> None:

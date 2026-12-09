@@ -115,6 +115,7 @@ def load_classified_from_json(json_path: str) -> ClassificationReport:
             label=item["label"],
             reasoning=item.get("reasoning", ""),
             summary=item.get("summary", ""),
+            caption=str(item.get("caption", "") or ""),
             member=item.get("member", ""),
             topic=str(item.get("topic", "") or ""),
             importance=int(item.get("importance", 2) or 2),
@@ -202,6 +203,23 @@ def format_duration(seconds: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+def resolve_display_source(
+    source: ParsedDynamic,
+    included_ids: set[str],
+) -> ParsedDynamic:
+    """解析最终用于周报展示的动态对象。
+
+    对于转发动态（dynamic_type=1 且存在 origin）：
+    - 若原动态本身未在本期独立收录，直接展开为原动态作为普通动态展示（不再渲染“转发动态 + 原动态”双卡片）；
+    - 若原动态本身已在本期独立收录（如主号转发自己刚发的动态做长文补充），保留当前动态本体展示，避免重复。
+    """
+    if isinstance(source, TextDynamic) and source.dynamic_type == 1 and source.origin:
+        origin = source.origin
+        if not origin.dynamic_id or origin.dynamic_id not in included_ids:
+            return origin
+    return source
+
+
 def build_entries(
     dynamics: list[ClassifiedDynamic],
     *,
@@ -215,51 +233,52 @@ def build_entries(
     categories: dict[str, list[dict[str, Any]]] = {
         cat: [] for cat in CATEGORY_ORDER
     }
+    included_ids: set[str] = {
+        item.source.dynamic_id
+        for item in dynamics
+        if (include_excluded or not item.excluded) and item.source.dynamic_id
+    }
+    seen_display_ids: set[str] = set()
     for item in dynamics:
         if not include_excluded and item.excluded:
             continue
         source = item.source
+        display_source = resolve_display_source(source, included_ids)
+        if display_source.dynamic_id:
+            if display_source.dynamic_id in seen_display_ids:
+                continue
+            seen_display_ids.add(display_source.dynamic_id)
+
         ts = source.timestamp
 
-        raw_text = extract_text(source)
+        raw_text = extract_text(display_source)
         text = truncate_text(raw_text)
-        url = build_link(source)
+        url = build_link(display_source)
         time_str = format_timestamp(ts)
 
-        origin_url = ""
-        origin_text = ""
-        _origin_source: ParsedDynamic | None = None
-        if isinstance(source, TextDynamic) and source.dynamic_type == 1 and source.origin:
-            origin = source.origin
-            origin_url = build_link(origin)
-            origin_text = truncate_text(extract_text(origin))
-            _origin_source = origin
-
         summary_clean = " ".join((item.summary or "").split())
-        raw_clean = " ".join(raw_text.split())
-        # 视频卡片自带标题，无需额外导读；图文/转发且正文较短时附加多模态导读
-        is_video = isinstance(source, PostDynamic) and source.dynamic_type == 8
-        needs_caption = (
-            not is_video
-            and bool(summary_clean)
-            and len(raw_clean) <= 18
-            and summary_clean != raw_clean
+        caption_clean = " ".join((item.caption or "").split())
+        needs_caption = bool(caption_clean)
+
+        display_item = (
+            item if display_source is source
+            else item.model_copy(update={"source": display_source})
         )
 
         entry: dict[str, Any] = {
             "time": time_str,
             "text": text,
             "summary": summary_clean,
+            "caption": caption_clean,
             "needs_caption": needs_caption,
             "topic": (item.topic or "").strip(),
             "importance": item.importance,
             "likes": getattr(source, "likes", 0),
             "url": url,
-            "origin_url": origin_url,
-            "origin_text": origin_text,
-            "_source": item,
-            "_origin_source": _origin_source,
-            "provenance_matches": getattr(source, "provenance_matches", []),
+            "origin_url": "",
+            "origin_text": "",
+            "_source": display_item,
+            "_origin_source": None,
         }
 
         # 成员动态附加 member 字段
@@ -307,9 +326,12 @@ def build_topic_groups(
         else:
             ungrouped.append(e)
 
+    # 未分组条目置顶（紧跟分类大标题），避免放在末尾时在视觉上被最后一个主题小标题吞并
+    ordered: list[dict[str, Any]] = []
     if ungrouped:
-        groups.append({"topic": "", "entries": ungrouped})
-    return groups
+        ordered.append({"topic": "", "entries": ungrouped})
+    ordered.extend(groups)
+    return ordered
 
 
 def build_member_subgroups(

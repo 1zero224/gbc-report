@@ -211,8 +211,6 @@ class TextDynamic(BaseModel):
     """评论数。"""
     reposts: int = 0
     """转发数。"""
-    provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
-    """经 manifest 关联的外部推文证据。"""
 
 
 class PostDynamic(BaseModel):
@@ -247,8 +245,6 @@ class PostDynamic(BaseModel):
     """评论数。"""
     reposts: int = 0
     """转发数。"""
-    provenance_matches: list[dict[str, Any]] = Field(default_factory=list)
-    """经 manifest 关联的外部推文证据。"""
 
 
 # 前向引用延迟求值

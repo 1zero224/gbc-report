@@ -78,6 +78,7 @@ export async function saveReviewAndRerender(
       member: d.member,
       topic: d.topic,
       summary: d.summary,
+      caption: d.caption || "",
       excluded: d.excluded,
       exclude_reason: d.exclude_reason || "",
     })),

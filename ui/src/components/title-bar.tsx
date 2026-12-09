@@ -44,7 +44,7 @@ export function TitleBar({ title, subtitle, leftSlot, rightSlot, className }: Ti
   return (
     <header
       className={cn(
-        "flex h-11 shrink-0 items-center justify-between border-b border-border/80 bg-background/86 pl-3 pr-2 select-none backdrop-blur",
+        "flex h-11 shrink-0 items-center justify-between border-b border-border bg-sidebar/95 pl-3 pr-2 select-none backdrop-blur",
         className,
       )}
     >

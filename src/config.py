@@ -56,7 +56,7 @@ def _apply_yaml_overrides(cls: type, yaml_section: dict[str, Any]) -> dict[str, 
 class ScraperConfig:
     """数据采集器配置。"""
 
-    host_uid: str = ""
+    host_uid: str = "524439141"
     """目标 B 站用户 UID。"""
 
     cookie: str = ""
@@ -90,12 +90,6 @@ class ScraperConfig:
 
     max_retries: int = 3
     """浏览器导航重试次数（暂未使用）。"""
-
-    manifest_api_url: str = ""
-    """gbc_bot 只读 manifest API 地址；为空时使用 B 站采集。"""
-
-    manifest_api_token: str = ""
-    """gbc_bot manifest API Bearer token。"""
 
     # ---- 工厂方法 ---------------------------------------------------------
 
@@ -136,8 +130,6 @@ class ScraperConfig:
             min_delay=min_delay if min_delay is not None else self.min_delay,
             max_delay=max_delay if max_delay is not None else self.max_delay,
             max_retries=self.max_retries,
-            manifest_api_url=self.manifest_api_url,
-            manifest_api_token=self.manifest_api_token,
         )
 
 
@@ -150,16 +142,16 @@ class ScraperConfig:
 class ClassifierConfig:
     """大模型分类器配置。"""
 
-    api_mode: str = "oai"
+    api_mode: str = "gemini"
     """API 调用模式：``oai``=OpenAI 兼容接口；``gemini``=Gemini 原生 generateContent。"""
 
-    api_base_url: str = "https://api.xiaomimimo.com/v1"
+    api_base_url: str = "https://generativelanguage.googleapis.com"
     """LLM API 基础地址（OpenAI 兼容接口或 Gemini API 根地址）。"""
 
     api_key: str = ""
     """API 密钥。"""
 
-    model: str = "mimo-v2.5"
+    model: str = "gemini-4-hydrogen"
     """模型名称。"""
 
     gemini_thinking_level: str = ""
@@ -174,14 +166,32 @@ class ClassifierConfig:
     max_completion_tokens: int = 32768
     """LLM 输出的最大 token 数。"""
 
-    max_images: int = 9
-    """单条动态附带的最大图片数。"""
+    max_images: int = 20
+    """单条动态附带的最大图片数（覆盖 B 站图文最多 18~20 张配图）。"""
 
     request_timeout: float = 60.0
     """单次 API 请求超时（秒）。"""
 
     enable_batch_calibration: bool = True
     """是否启用二阶段批量全局校准（同类对齐、事件聚类、过期日程清理）。"""
+
+    jev_enabled: bool = True
+    """是否启用 TypeSafe Jev + 主模型混合路由（Jev 先做低成本多模态分流，低置信度/需附注/异常项再交主模型）。"""
+
+    jev_api_key: str = ""
+    """TypeSafe Jev API Key（留空时可读取环境变量 TYPESAFE_API_KEY）。"""
+
+    jev_api_base_url: str = "https://api.typesafe.ai/v1/systemone"
+    """TypeSafe Jev System One 接口地址。"""
+
+    jev_model: str = "jev-latest"
+    """Jev 模型名称（默认 jev-latest）。"""
+
+    jev_confidence_threshold: float = 0.60
+    """Jev 分类置信度阈值：低于该值时交由主大模型复核。"""
+
+    jev_exclude_threshold: float = 0.80
+    """Jev 剔除概率阈值：高于或等于该值才直接标为剔除。"""
 
     # ---- 工厂方法 ---------------------------------------------------------
 
@@ -218,6 +228,12 @@ class ClassifierConfig:
             max_images=self.max_images,
             request_timeout=self.request_timeout,
             enable_batch_calibration=self.enable_batch_calibration,
+            jev_enabled=self.jev_enabled,
+            jev_api_key=self.jev_api_key,
+            jev_api_base_url=self.jev_api_base_url,
+            jev_model=self.jev_model,
+            jev_confidence_threshold=self.jev_confidence_threshold,
+            jev_exclude_threshold=self.jev_exclude_threshold,
         )
 
 

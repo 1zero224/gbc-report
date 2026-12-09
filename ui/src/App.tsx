@@ -12,10 +12,12 @@ import {
   FileCheck2,
   FolderOpen,
   History,
+  Moon,
   Play,
   RefreshCw,
   Save,
   Settings2,
+  Sun,
   TerminalSquare,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -53,6 +55,18 @@ import type { AppPaths, ConfigForm, HistoryItem, ReviewReportData, SidecarEvent,
 type WorkspaceView = "config" | "logs" | "review" | "history";
 type SaveState = "idle" | "saving" | "saved" | "error";
 type CopyState = "idle" | "copying" | "copied";
+type ThemeMode = "light" | "dark";
+const THEME_STORAGE_KEY = "gbc-report-theme";
+
+function loadInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return "dark";
+}
 type DateParts = {
   year: number;
   month: number;
@@ -97,6 +111,20 @@ function App() {
   const [reviewReport, setReviewReport] = useState<ReviewReportData | null>(null);
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewSaving, setReviewSaving] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((current) => (current === "light" ? "dark" : "light"));
+  }, []);
 
   const canGenerate = useMemo(() => {
     return (
@@ -401,7 +429,12 @@ function App() {
       titleBar={
         <TitleBar
           title="GBC Report"
-          rightSlot={<StatusBadge status={status} />}
+          rightSlot={
+            <div className="mr-1 flex items-center gap-1.5">
+              <ThemeToggle theme={theme} onToggle={toggleTheme} />
+              <StatusBadge status={status} />
+            </div>
+          }
         />
       }
     >
@@ -439,6 +472,7 @@ function App() {
                 retrying={status === "running"}
                 onChange={setReviewReport}
                 onSave={saveReview}
+                onOpenHtml={openLocalPath}
                 onRetryGenerate={generate}
                 onOpenConfig={() => setActiveView("config")}
               />
@@ -460,9 +494,26 @@ function App() {
   );
 }
 
+function ThemeToggle({ theme, onToggle }: { theme: ThemeMode; onToggle: () => void }) {
+  const isDark = theme === "dark";
+  return (
+    <Button
+      size="icon-sm"
+      variant="ghost"
+      type="button"
+      onClick={onToggle}
+      title={isDark ? "切换到亮色模式" : "切换到暗色模式"}
+      aria-label={isDark ? "切换到亮色模式" : "切换到暗色模式"}
+      className="size-8 rounded-md text-primary hover:bg-accent hover:text-primary"
+    >
+      {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </Button>
+  );
+}
+
 function StatusBadge({ status }: { status: Status }) {
   return (
-    <Badge variant={statusVariant(status)} className="mr-1">
+    <Badge variant={statusVariant(status)}>
       {status === "error" ? <AlertCircle /> : <CheckCircle2 />}
       {statusText(status)}
     </Badge>
@@ -512,7 +563,7 @@ function SideRail({
           {status === "running" ? "运行中" : "生成并审校"}
         </Button>
         <Button
-          className="border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-accent hover:text-accent-foreground data-[save-state=saved]:border-[#98c379]/60 data-[save-state=saved]:bg-[#98c379]/12 data-[save-state=saved]:text-[#98c379]"
+          className="border-sidebar-border bg-background text-sidebar-foreground hover:border-primary/45 hover:bg-accent hover:text-accent-foreground data-[save-state=saved]:border-success-border data-[save-state=saved]:bg-success-bg data-[save-state=saved]:text-success-fg"
           data-save-state={saveState}
           variant="outline"
           disabled={saveState === "saving"}
@@ -553,8 +604,8 @@ function RailItem({
 
 function RuntimeLine({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-sidebar-border bg-black/10 p-2">
-      <div className="text-[11px] uppercase tracking-[0.12em] text-sidebar-muted">{label}</div>
+    <div className="rounded-md border border-sidebar-border bg-background p-2.5 shadow-2xs">
+      <div className="text-[11px] font-medium uppercase tracking-[0.12em] text-sidebar-muted">{label}</div>
       <div className="mt-1 line-clamp-3 break-all text-sidebar-foreground">{value}</div>
     </div>
   );
@@ -589,17 +640,20 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
           <FormField className="col-span-2" label="API Key">
             <Input type="password" value={form.api_key} onChange={(event) => updateField("api_key", event.target.value)} spellCheck={false} />
           </FormField>
+          <FormField className="col-span-2" label="Jev API Key（默认混合路由，留空则仅用主模型）">
+            <Input
+              type="password"
+              value={form.jev_api_key}
+              onChange={(event) => updateField("jev_api_key", event.target.value)}
+              placeholder="apikey_...（TypeSafe Jev Key）"
+              spellCheck={false}
+            />
+          </FormField>
           <FormField className="col-span-2" label="动态开始时间（东八区）">
             <DateTimePicker
               value={form.dynamic_start_at}
               onChange={(value) => updateField("dynamic_start_at", value)}
             />
-          </FormField>
-          <FormField className="col-span-2" label="gbc_bot Manifest API（可选）">
-            <Input value={form.manifest_api_url} onChange={(event) => updateField("manifest_api_url", event.target.value)} placeholder="https://example.com/manifest" spellCheck={false} />
-          </FormField>
-          <FormField className="col-span-2" label="Manifest Token">
-            <Input type="password" value={form.manifest_api_token} onChange={(event) => updateField("manifest_api_token", event.target.value)} spellCheck={false} />
           </FormField>
         </div>
 
@@ -607,7 +661,7 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
           <Textarea className="min-h-32 resize-none font-mono text-xs leading-5" value={form.cookie} onChange={(event) => updateField("cookie", event.target.value)} spellCheck={false} />
         </FormField>
 
-        <div className="mt-4 rounded-lg border border-border bg-muted/35 p-3">
+        <div className="mt-4 rounded-lg border border-border bg-muted/65 p-3">
           <button
             className="flex w-full items-center justify-between text-sm font-medium text-foreground transition-colors hover:text-primary"
             type="button"
@@ -642,6 +696,33 @@ function ConfigPanel({ form, updateField }: { form: ConfigForm; updateField: Fie
                     <option value="xhigh">xhigh</option>
                   </Select>
                 </FormField>
+                <div className="col-span-2 rounded-md border border-border bg-background p-2.5">
+                  <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={form.jev_enabled}
+                      onChange={(event) => updateField("jev_enabled", event.target.checked)}
+                    />
+                    启用 Jev + 主模型混合路由（默认开启，填好上方 Jev API Key 即生效）
+                  </label>
+                  <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                    <FormField label="Jev 模型">
+                      <Input
+                        value={form.jev_model}
+                        onChange={(event) => updateField("jev_model", event.target.value)}
+                        placeholder="jev-latest"
+                        spellCheck={false}
+                      />
+                    </FormField>
+                    <NumberField
+                      label="置信度兜底阈值"
+                      value={form.jev_confidence_threshold}
+                      min={0.1}
+                      step={0.05}
+                      onChange={(value) => updateField("jev_confidence_threshold", value)}
+                    />
+                  </div>
+                </div>
                 <div className="col-span-2 grid gap-2 pt-1 text-xs text-foreground">
                   <label className="flex items-center gap-2">
                     <input
@@ -1004,7 +1085,7 @@ function LogPanel({
         ) : null}
       </CardHeader>
       <CardContent className="min-h-0 flex-1 overflow-auto bg-console p-3 font-mono text-xs leading-5 text-console-foreground">
-        {lastError ? <div className="mb-2 rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-destructive">{lastError}</div> : null}
+        {lastError ? <div className="mb-2 rounded-md border border-red-400/50 bg-red-500/15 px-2.5 py-1.5 text-red-200">{lastError}</div> : null}
         {logs.length ? logs.map((line, index) => <p key={`${line}-${index}`} className="break-words">{line}</p>) : <p className="text-console-muted">等待生成</p>}
       </CardContent>
     </Card>
@@ -1058,7 +1139,7 @@ function HistoryPanel({
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  className="data-[copy-state=copied]:bg-[#98c379]/12 data-[copy-state=copied]:text-[#98c379]"
+                  className="data-[copy-state=copied]:bg-success-bg data-[copy-state=copied]:text-success-fg"
                   data-copy-state={copyState}
                   title={copyState === "copied" ? "已复制" : "复制富文本"}
                   type="button"

@@ -200,28 +200,10 @@ def _build_html_entry(
     """为单条 entry 构建 HTML 卡片（含可选导读摘要与原动态卡片）。"""
     result: dict[str, str] = {"card_html": _build_card_html(entry["_source"])}
     caption_html = ""
-    if show_item_summary and entry.get("needs_caption") and entry.get("summary"):
-        escaped_summary = html_mod.escape(str(entry["summary"]))
-        caption_html = f'<p data-eva3-scoped=""><span data-eva3-scoped="">{escaped_summary}</span></p>'
+    if show_item_summary and entry.get("caption"):
+        escaped_caption = html_mod.escape(str(entry["caption"]))
+        caption_html = f'<p data-eva3-scoped=""><span data-eva3-scoped="">{escaped_caption}</span></p>'
     result["caption_html"] = caption_html
-    provenance: list[str] = []
-    for match in entry.get("provenance_matches", []):
-        author = match.get("author", {}) if isinstance(match, dict) else {}
-        reposter = match.get("reposter", {}) if isinstance(match, dict) else {}
-        url = html_mod.escape(str(match.get("tweet_url", "")), quote=True)
-        label = html_mod.escape(
-            f"@{author.get('screen_name', '')} · {match.get('tweet_id', '')}",
-        )
-        repost_text = (
-            f"（由 @{html_mod.escape(str(reposter.get('screen_name', '')))} 转推）"
-            if reposter.get("screen_name")
-            else ""
-        )
-        if url:
-            provenance.append(
-                f'<p data-eva3-scoped="">来源推文：<a href="{url}">{label}</a>{repost_text}</p>',
-            )
-    result["provenance_html"] = "".join(provenance)
     origin = entry.get("_origin_source")
     if origin is not None:
         result["origin_card_html"] = _build_origin_card_html(origin)

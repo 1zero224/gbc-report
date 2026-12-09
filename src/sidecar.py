@@ -18,7 +18,6 @@ from src.cookie_fetcher import fetch_bilibili_credentials
 from src.parser import PostDynamic
 from src.renderer import Renderer, dump_classified_to_json, load_classified_from_json
 from src.scraper import Scraper
-from src.manifest import fetch_manifest
 from src.sidecar_credentials import save_credentials_to_yaml
 from src.sidecar_core import (
     HIGH_OVERLAP_THRESHOLD,
@@ -173,25 +172,6 @@ async def run_generation_pipeline(
     if not dynamics:
         raise SidecarError("no_new_dynamics", "采集到的动态均已在往期周报中发布，本次无新增动态。")
 
-    roast_sources: list[dict] = []
-    if scraper_config.manifest_api_url and scraper_config.manifest_api_token:
-        emit({"type": "progress", "phase": "manifest", "message": "正在读取 gbc_bot 已烤制推文作为本期背景"})
-        try:
-            manifest = await fetch_manifest(
-                scraper_config.manifest_api_url,
-                scraper_config.manifest_api_token,
-                since,
-                until,
-            )
-            roast_sources = manifest.get("roast_sources", [])
-            emit({
-                "type": "progress",
-                "phase": "manifest",
-                "message": f"已读取 {len(roast_sources)} 条烤推背景来源，不与单条 B 站动态绑定",
-            })
-        except Exception as exc:
-            raise SidecarError("manifest_fetch_failed", str(exc)) from exc
-
     emit({
         "type": "progress",
         "phase": "classifying",
@@ -200,7 +180,6 @@ async def run_generation_pipeline(
     report_date = until.strftime("%Y-%m-%d")
     report = await Classifier(classifier_config).classify(
         dynamics,
-        roast_sources=roast_sources,
         report_date=report_date,
     )
     if not report.dynamics:
@@ -255,11 +234,31 @@ async def run_generation_pipeline(
         failed_count=failed_count,
         error_samples=report.error_samples,
     )
+    usage_dict = report.usage.model_dump()
+    preflight["usage"] = usage_dict
     report.preflight = preflight
     report.issue_title = issue_title
     report.reviewer = report_config.reviewer
     report.show_item_summary = report_config.show_item_summary
     report.group_by_topic = report_config.group_by_topic
+
+    u = report.usage
+    usage_parts = [
+        f"主模型 {u.llm_calls} 次（输入 {u.llm_input_tokens:,} / 缓存 {u.llm_cached_tokens:,} / 输出 {u.llm_output_tokens:,}"
+        + (f" / 思考 {u.llm_thinking_tokens:,}" if u.llm_thinking_tokens else "")
+        + "）"
+    ]
+    if u.jev_calls > 0:
+        usage_parts.append(
+            f"Jev {u.jev_calls} 次（输入 {u.jev_input_tokens:,} / 直出 {u.jev_routed_direct} 条 / 转主模型 {u.jev_escalated_llm} 条）"
+        )
+    if u.elapsed_seconds > 0:
+        usage_parts.append(f"耗时 {u.elapsed_seconds:.1f}s")
+    emit({
+        "type": "progress",
+        "phase": "usage",
+        "message": "模型用量：" + "，".join(usage_parts),
+    })
 
     for warn in preflight.get("warnings", []):
         emit({"type": "progress", "phase": "preflight", "message": f"质检提醒：{warn}"})
@@ -331,6 +330,7 @@ def _render_all_outputs(
             report.highlights,
             issue_title=report.issue_title,
             reviewer=report.reviewer,
+            show_item_summary=report.show_item_summary,
             group_by_topic=report.group_by_topic,
         ),
         "HTML",
@@ -398,6 +398,8 @@ def apply_review_and_rerender(
             item.topic = str(upd.get("topic") or "").strip()[:30]
         if "summary" in upd:
             item.summary = str(upd.get("summary") or "").strip()
+        if "caption" in upd:
+            item.caption = str(upd.get("caption") or "").strip()[:60]
         if "excluded" in upd:
             item.excluded = bool(upd.get("excluded"))
         if "exclude_reason" in upd:

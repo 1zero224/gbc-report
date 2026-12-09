@@ -21,7 +21,9 @@ from src.renderer._common import (
     build_topic_groups,
     extract_text,
     find_template_dir,
+    format_duration,
     format_timestamp,
+    resolve_display_source,
 )
 
 logger = logging.getLogger(__name__)
@@ -86,29 +88,59 @@ def _build_html_entries(
     categories: dict[str, list[dict[str, Any]]] = {
         cat: [] for cat in CATEGORY_ORDER
     }
+    included_ids: set[str] = {
+        item.source.dynamic_id
+        for item in dynamics
+        if not item.excluded and item.source.dynamic_id
+    }
+    seen_display_ids: set[str] = set()
     for item in dynamics:
         if item.excluded:
             continue
         source = item.source
+        display_source = resolve_display_source(source, included_ids)
+        if display_source.dynamic_id:
+            if display_source.dynamic_id in seen_display_ids:
+                continue
+            seen_display_ids.add(display_source.dynamic_id)
+
+        is_video = isinstance(display_source, PostDynamic) and display_source.dynamic_type == 8
+        images = _extract_images(display_source)
+        title = (
+            (display_source.title or "")
+            if isinstance(display_source, PostDynamic)
+            else ""
+        )
+        desc = (
+            (display_source.description or "")
+            if isinstance(display_source, PostDynamic)
+            else ""
+        )
+        duration_text = (
+            format_duration(display_source.duration)
+            if is_video and getattr(display_source, "duration", 0) > 0
+            else ""
+        )
 
         entry: dict[str, Any] = {
             "summary": item.summary,
-            "content": extract_text(source),
+            "caption": " ".join((item.caption or "").split()),
+            "is_video": is_video,
+            "title": title,
+            "desc": desc,
+            "duration_text": duration_text,
+            "cover_url": images[0] if images else "",
+            "content": extract_text(display_source),
             "time": format_timestamp(source.timestamp),
-            "author": source.user.uname,
-            "url": build_link(source),
-            "images": _extract_images(source),
+            "author": display_source.user.uname,
+            "url": build_link(display_source),
+            "images": images,
             "origin": None,
             "member": item.member,
             "topic": (item.topic or "").strip(),
             "importance": item.importance,
             "likes": getattr(source, "likes", 0),
-            "provenance_matches": getattr(source, "provenance_matches", []),
         }
-
-        # 转发动态：构建原动态数据
-        if isinstance(source, TextDynamic) and source.dynamic_type == 1 and source.origin:
-            entry["origin"] = _build_origin_data(source.origin)
 
         if item.label in categories:
             categories[item.label].append(entry)
@@ -127,6 +159,7 @@ def render(
     *,
     issue_title: str = "",
     reviewer: str = "",
+    show_item_summary: bool = True,
     group_by_topic: bool = False,
 ) -> str:
     """将分类后的动态渲染为独立 HTML 页面。"""
@@ -173,6 +206,7 @@ def render(
         date_now=date_now,
         issue_title=title,
         reviewer=reviewer.strip(),
+        show_item_summary=show_item_summary,
         categories=active_categories,
         highlights=highlights or [],
     )

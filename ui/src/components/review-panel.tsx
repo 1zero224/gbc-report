@@ -2,8 +2,11 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clipboard,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -11,6 +14,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+
+import { ArticlePreview } from "@/components/article-preview";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +42,7 @@ const CATEGORIES = [
 const MEMBERS = ["综合", "理名", "夕莉", "朱李", "美怜", "凪都"] as const;
 
 type FilterTab = "all" | "excluded" | (typeof CATEGORIES)[number];
+type ReviewMode = "edit" | "preview";
 
 type ReviewPanelProps = {
   target: HistoryItem | null;
@@ -46,6 +52,7 @@ type ReviewPanelProps = {
   retrying?: boolean;
   onChange: (next: ReviewReportData) => void;
   onSave: (copyToClipboard: boolean) => void;
+  onOpenHtml?: (path: string) => void;
   onRetryGenerate?: () => void;
   onOpenConfig?: () => void;
 };
@@ -58,10 +65,12 @@ export function ReviewPanel({
   retrying = false,
   onChange,
   onSave,
+  onOpenHtml,
   onRetryGenerate,
   onOpenConfig,
 }: ReviewPanelProps) {
   const [filter, setFilter] = useState<FilterTab>("all");
+  const [mode, setMode] = useState<ReviewMode>("edit");
 
   const counts = useMemo(() => {
     const result: Record<string, number> = { all: 0, excluded: 0 };
@@ -176,6 +185,51 @@ export function ReviewPanel({
           </CardDescription>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="审校视图切换"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/90 p-1 shadow-inner"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "edit"}
+              onClick={() => setMode("edit")}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs transition-all ${
+                mode === "edit"
+                  ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                  : "font-medium text-foreground/75 hover:bg-background/85 hover:text-foreground"
+              }`}
+            >
+              <Pencil className="size-3.5" />
+              审校编辑
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "preview"}
+              onClick={() => setMode("preview")}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-xs transition-all ${
+                mode === "preview"
+                  ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                  : "font-medium text-foreground/75 hover:bg-background/85 hover:text-foreground"
+              }`}
+            >
+              <FileText className="size-3.5" />
+              专栏预览
+            </button>
+          </div>
+          {onOpenHtml && target.html_path ? (
+            <Button
+              size="icon-sm"
+              variant="outline"
+              title="在浏览器中打开 HTML 预览"
+              onClick={() => onOpenHtml(target.html_path)}
+              type="button"
+            >
+              <ExternalLink className="size-3.5" />
+            </Button>
+          ) : null}
           <Button
             size="sm"
             variant="outline"
@@ -199,14 +253,18 @@ export function ReviewPanel({
       </CardHeader>
 
       <CardContent className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
+        {mode === "preview" ? (
+          <ArticlePreview report={report} />
+        ) : (
+          <>
         {preflight ? (
           <div
             className={`rounded-lg border p-3 text-xs ${
               criticalAlert
-                ? "border-red-500/50 bg-red-500/12 text-red-100"
+                ? "border-danger-border bg-danger-bg text-danger-fg"
                 : warnings.length > 0
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-100"
-                  : "border-emerald-500/35 bg-emerald-500/10 text-emerald-100"
+                  ? "border-warning-border bg-warning-bg text-warning-fg"
+                  : "border-success-border bg-success-bg text-success-fg"
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -277,6 +335,26 @@ export function ReviewPanel({
                   上期重合度：{Math.round(preflight.overlap_ratio * 100)}%
                 </Badge>
               ) : null}
+              {preflight.usage && (preflight.usage.llm_calls || preflight.usage.jev_calls) ? (
+                <>
+                  <Badge variant="outline">
+                    主模型：{preflight.usage.llm_calls || 0}次 · 入{(preflight.usage.llm_input_tokens || 0).toLocaleString()} / 出{(preflight.usage.llm_output_tokens || 0).toLocaleString()}
+                    {preflight.usage.llm_thinking_tokens
+                      ? ` / 思${preflight.usage.llm_thinking_tokens.toLocaleString()}`
+                      : ""}
+                  </Badge>
+                  {preflight.usage.jev_calls ? (
+                    <Badge variant="outline">
+                      Jev：{preflight.usage.jev_calls}次 · 直出{preflight.usage.jev_routed_direct || 0} / 转主模型{preflight.usage.jev_escalated_llm || 0} · 入{(preflight.usage.jev_input_tokens || 0).toLocaleString()}
+                    </Badge>
+                  ) : null}
+                  {preflight.usage.elapsed_seconds ? (
+                    <Badge variant="outline">
+                      耗时：{preflight.usage.elapsed_seconds}s
+                    </Badge>
+                  ) : null}
+                </>
+              ) : null}
             </div>
 
             {warnings.length > 0 ? (
@@ -289,7 +367,7 @@ export function ReviewPanel({
           </div>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/80 bg-muted/20 p-3">
+        <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-muted/55 p-3">
           <label className="grid gap-1 text-xs">
             <span className="text-muted-foreground">周报标题（自动期号）</span>
             <Input
@@ -314,7 +392,7 @@ export function ReviewPanel({
                 onChange({ ...report, show_item_summary: e.target.checked })
               }
             />
-            短图文卡片上方输出一句话导读
+            卡片上方输出极简附注（仅显示已填写的附注）
           </label>
           <label className="flex items-center gap-2 text-xs text-foreground">
             <input
@@ -328,10 +406,10 @@ export function ReviewPanel({
           </label>
         </div>
 
-        <div className="rounded-lg border border-border/80 bg-muted/20 p-3">
+        <div className="rounded-lg border border-border bg-muted/55 p-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-xs font-medium text-foreground">
-              本期重点摘要（Highlights，建议 ≤20 字且不含“今晚/今日”）
+              本期重点摘要（Highlights，建议 10~26 字、逗号/空格断句且不含“今晚/今日”）
             </span>
             <Button
               size="sm"
@@ -346,7 +424,7 @@ export function ReviewPanel({
           </div>
           <div className="space-y-2">
             {report.highlights.map((hl, idx) => {
-              const tooLong = hl.trim().length > 20;
+              const tooLong = hl.trim().length > 26;
               return (
                 <div className="flex items-center gap-2" key={idx}>
                   <Input
@@ -356,7 +434,7 @@ export function ReviewPanel({
                   />
                   <span
                     className={`w-12 shrink-0 text-right text-[11px] ${
-                      tooLong ? "text-amber-400" : "text-muted-foreground"
+                      tooLong ? "font-medium text-warning-fg" : "text-muted-foreground"
                     }`}
                   >
                     {hl.trim().length}字
@@ -390,10 +468,10 @@ export function ReviewPanel({
                 key={tab}
                 type="button"
                 onClick={() => setFilter(tab)}
-                className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                className={`rounded-md border px-2.5 py-1 text-xs transition-all ${
                   active
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-muted/20 text-muted-foreground hover:text-foreground"
+                    ? "border-primary bg-primary font-semibold text-primary-foreground shadow-xs"
+                    : "border-border bg-background font-medium text-muted-foreground hover:border-primary/40 hover:bg-accent/70 hover:text-foreground"
                 }`}
               >
                 {label}
@@ -417,10 +495,10 @@ export function ReviewPanel({
             return (
               <div
                 key={`${item.source.dynamic_id}-${index}`}
-                className={`rounded-lg border p-3 transition-opacity ${
+                className={`rounded-lg border p-3 transition-all ${
                   item.excluded
-                    ? "border-border/50 bg-muted/10 opacity-65"
-                    : "border-border/80 bg-card/60"
+                    ? "border-border/70 bg-muted/65 opacity-70"
+                    : "border-border bg-card shadow-2xs hover:border-primary/35"
                 }`}
               >
                 <div className="flex gap-3">
@@ -472,12 +550,26 @@ export function ReviewPanel({
                       </Button>
                     </div>
 
-                    <Input
-                      value={item.summary}
-                      onChange={(e) => updateItem(index, { summary: e.target.value })}
-                      placeholder="一句话导读摘要"
-                      className="h-8 text-xs"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        value={item.caption ?? ""}
+                        onChange={(e) => updateItem(index, { caption: e.target.value })}
+                        placeholder="周报附注（留空则不显示）"
+                        className="h-8 text-xs"
+                      />
+                      {item.caption ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          type="button"
+                          className="h-8 shrink-0 px-2 text-xs text-muted-foreground"
+                          onClick={() => updateItem(index, { caption: "" })}
+                          title="清空附注"
+                        >
+                          清空
+                        </Button>
+                      ) : null}
+                    </div>
 
                     {rawText ? (
                       <p className="line-clamp-2 text-xs text-muted-foreground">
@@ -521,7 +613,7 @@ export function ReviewPanel({
                         {item.excluded ? (
                           <span>已剔除</span>
                         ) : (
-                          <span className="flex items-center gap-1 text-emerald-400">
+                          <span className="flex items-center gap-1 font-medium text-success-fg">
                             <CheckCircle2 className="size-3" /> 将收录
                           </span>
                         )}
@@ -538,6 +630,8 @@ export function ReviewPanel({
             </div>
           ) : null}
         </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );
